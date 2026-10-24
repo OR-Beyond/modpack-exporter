@@ -27,7 +27,7 @@ function walk(d: string, out: string[] = []): string[] {
   return out;
 }
 
-const ALLOWED_ESCAPE_COUNT = 100;
+const ALLOWED_ESCAPE_COUNT = 5;
 let escapes = 0;
 let issues = 0;
 

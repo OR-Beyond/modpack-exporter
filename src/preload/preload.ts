@@ -7,8 +7,12 @@ export interface DeviceCodeInfo {
   expires_in: number;
 }
 
+const initialLocaleArg = process.argv.find(a => a.startsWith('--orb-locale='));
+const initialLocale = initialLocaleArg ? initialLocaleArg.split('=')[1] : 'en';
+
 const api = {
   platform: process.platform,
+  initialLocale,
   isSandbox: __SANDBOX__,
   sandbox: __SANDBOX__
     ? {

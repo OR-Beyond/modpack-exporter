@@ -8,7 +8,7 @@ import yaml from 'js-yaml';
 import { autoUpdater } from 'electron-updater';
 
 import { store, StoreSchema } from './store';
-import { setMainLocale } from './i18n';
+import { setMainLocale, getMainLocale } from './i18n';
 const isSandbox = __SANDBOX__;
 import { IsomorphicGitProvider } from './git';
 import { buildExport, hashFile, migrateManifestEntries, toErrorPayload, validateMrpackIndex, validateZipEntryNames, hasErrors } from './export';
@@ -561,16 +561,17 @@ function findModsDir(instanceDir: string, candidates: string[]): string | null {
 }
 
 /** Scans one launcher's instances/profiles directory (single readdir, no recursion). */
-function scanInstancesDir(instancesDir: string, def: LauncherDef): LauncherProfileEntry[] {
+async function scanInstancesDir(instancesDir: string, def: LauncherDef): Promise<LauncherProfileEntry[]> {
   let entries: string[];
-  try { entries = fs.readdirSync(instancesDir); } catch { return []; }
+  try { entries = await fs.promises.readdir(instancesDir); } catch { return []; }
 
   const results: LauncherProfileEntry[] = [];
   for (const entry of entries) {
     if (shouldSkipDir(entry)) continue;
     const instanceDir = path.join(instancesDir, entry);
     try {
-      if (!fs.statSync(instanceDir).isDirectory()) continue;
+      const st = await fs.promises.stat(instanceDir);
+      if (!st.isDirectory()) continue;
     } catch { continue; }
 
     const modsDir = findModsDir(instanceDir, def.modsRelativePaths);
@@ -656,7 +657,7 @@ async function findPortableLauncherBases(): Promise<Map<string, string[]>> {
 
   async function scanDir(dir: string, depth: number): Promise<void> {
     let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
 
     for (const entry of entries) {
       if (!entry.isDirectory() || shouldSkipDir(entry.name)) continue;
@@ -664,8 +665,10 @@ async function findPortableLauncherBases(): Promise<Map<string, string[]>> {
 
       const def = matchLauncher(entry.name);
       if (def) {
-        const hasInstances = fs.existsSync(path.join(fullPath, 'instances'));
-        const hasProfiles = fs.existsSync(path.join(fullPath, 'profiles'));
+        let hasInstances = false;
+        let hasProfiles = false;
+        try { await fs.promises.access(path.join(fullPath, 'instances')); hasInstances = true; } catch {}
+        try { await fs.promises.access(path.join(fullPath, 'profiles')); hasProfiles = true; } catch {}
         if (hasInstances || hasProfiles) {
           const base = def.id === 'curseforge' ? path.join(fullPath, 'minecraft', 'Instances') : fullPath;
           const list = found.get(def.id) ?? [];
@@ -703,7 +706,7 @@ async function scanAllLauncherProfiles(): Promise<LauncherProfileGroup[]> {
       const instancesDir = def.instancesSubdir ? path.join(base, def.instancesSubdir) : base;
       if (!fs.existsSync(instancesDir)) continue;
 
-      for (const profile of scanInstancesDir(instancesDir, def)) {
+      for (const profile of await scanInstancesDir(instancesDir, def)) {
         if (seenPaths.has(profile.path)) continue;
         seenPaths.add(profile.path);
         profiles.push(profile);
@@ -825,6 +828,7 @@ function createWindow() {
       preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
+      additionalArguments: [`--orb-locale=${getMainLocale()}`],
     },
     show: false,
   });

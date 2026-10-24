@@ -11,21 +11,29 @@ function validLocale(code: string): boolean {
   return (paraglideLocales as unknown as string[]).includes(code);
 }
 
-function readStored(): string {
-  let code: string = baseLocale;
+function migrateLegacy(): string | null {
   try {
     const v = localStorage.getItem(STORAGE_KEY);
-    if (v && isLocale(v) && validLocale(v)) code = v;
-    else if (v && !(isLocale(v) && validLocale(v))) {
-      // invalid persisted value: fall back and rewrite
-      try { localStorage.setItem(STORAGE_KEY, baseLocale); } catch {}
+    if (v) {
+      // migrate to main store (fire and forget) then remove
+      try { void ipc.i18n.setLocale(v); } catch {}
+      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+      if (isLocale(v) && validLocale(v)) return v;
     }
   } catch {}
-  return code;
+  return null;
+}
+
+function readStored(): string {
+  // main store is source of truth via bootstrap
+  const boot = (typeof window !== 'undefined' && window.electron?.initialLocale) ? window.electron.initialLocale : null;
+  if (boot && isLocale(boot) && validLocale(boot)) return boot;
+  const migrated = migrateLegacy();
+  if (migrated) return migrated;
+  return baseLocale;
 }
 
 function persist(code: string): void {
-  try { localStorage.setItem(STORAGE_KEY, code); } catch {}
   try { void ipc.i18n.setLocale(code); } catch {}
 }
 

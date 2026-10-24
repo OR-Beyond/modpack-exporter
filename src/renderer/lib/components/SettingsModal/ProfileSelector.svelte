@@ -3,6 +3,7 @@
   supports search + manual browse.
 -->
 <script lang="ts">
+  import { m } from '@shared/i18n/paraglide/messages.js';
   import Search from '@lucide/svelte/icons/search';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -221,8 +222,7 @@
       class="w-full flex items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-line/10 border-t border-line-strong"
     >
       <FolderOpen size={14} class="text-link flex-shrink-0" />
-<!-- i18n-ignore: pending migration -->
-      <span class="text-sm font-medium text-link">Browse manually…</span>
+      <span class="text-sm font-medium text-link">{m.settingsmodal_profileselector_browse_manually()}</span>
     </button>
   </div>
 

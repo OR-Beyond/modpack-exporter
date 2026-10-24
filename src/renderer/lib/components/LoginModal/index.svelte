@@ -4,6 +4,7 @@
   success back to the parent.
 -->
 <script lang="ts">
+  import { m } from '@shared/i18n/paraglide/messages.js';
   import Copy from '@lucide/svelte/icons/copy';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Loader2 from '@lucide/svelte/icons/loader-2';
@@ -117,8 +118,7 @@
   <ModalHeader onClose={handleCancel} locked={status === 'success'}>
     <div class="flex items-center gap-2">
       <GithubIcon size={16} class="text-foreground" />
-<!-- i18n-ignore: pending migration -->
-      <h2 class="text-foreground font-semibold text-base">Sign in to GitHub</h2>
+      <h2 class="text-foreground font-semibold text-base">{m.loginmodal_index_sign_in_to_github()}</h2>
     </div>
   </ModalHeader>
 
@@ -127,8 +127,7 @@
     {#if status === 'requesting'}
       <div class="flex flex-col items-center gap-3 py-8">
         <Loader2 size={28} class="animate-spin text-muted" />
-<!-- i18n-ignore: pending migration -->
-        <p class="text-muted text-sm">Requesting device code…</p>
+        <p class="text-muted text-sm">{m.loginmodal_index_requesting_device_code()}</p>
       </div>
     {/if}
 
@@ -176,8 +175,7 @@
         <div class="w-12 h-12 rounded-full flex items-center justify-center bg-success/15">
           <Check size={24} class="text-success" />
         </div>
-<!-- i18n-ignore: pending migration -->
-        <p class="text-foreground text-sm font-medium">Signed in successfully</p>
+        <p class="text-foreground text-sm font-medium">{m.loginmodal_index_signed_in_successfully()}</p>
       </div>
     {/if}
 
@@ -186,11 +184,9 @@
         <div class="w-12 h-12 rounded-full flex items-center justify-center bg-brand/15">
           <AlertCircle size={24} class="text-brand" />
         </div>
-<!-- i18n-ignore: pending migration -->
-        <p class="text-foreground text-sm font-medium">Sign-in failed</p>
+        <p class="text-foreground text-sm font-medium">{m.loginmodal_index_sign_in_failed()}</p>
         {#if error}<p class="text-muted text-xs max-w-[320px]">{error}</p>{/if}
-<!-- i18n-ignore: pending migration -->
-        <Button variant="primary" class="mt-2" onclick={onClose}>Close</Button>
+        <Button variant="primary" class="mt-2" onclick={onClose}>{m.loginmodal_index_close()}</Button>
       </div>
     {/if}
   </div>
@@ -201,8 +197,7 @@
       <button onclick={handleOpenBrowser} class="flex items-center gap-1.5 text-xs font-medium hover:underline text-primary">
         Open browser <ExternalLink size={11} />
       </button>
-<!-- i18n-ignore: pending migration -->
-      <Button variant="ghost" size="sm" onclick={handleCancel}>Cancel</Button>
+      <Button variant="ghost" size="sm" onclick={handleCancel}>{m.loginmodal_index_cancel()}</Button>
     </div>
   {/if}
 </Modal>

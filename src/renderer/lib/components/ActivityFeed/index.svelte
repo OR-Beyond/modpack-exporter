@@ -3,6 +3,7 @@
   Used by the home page (limited) and the history page (full).
 -->
 <script lang="ts">
+  import { m } from '@shared/i18n/paraglide/messages.js';
   import GitCommit from '@lucide/svelte/icons/git-commit';
   import History from '@lucide/svelte/icons/history';
   import KeyRound from '@lucide/svelte/icons/key-round';
@@ -64,12 +65,10 @@
   <!-- Header row: title + view all + refresh -->
   {#if showHeader}
     <div class="flex items-center justify-between mb-4">
-<!-- i18n-ignore: pending migration -->
-      <h2 class="text-foreground font-semibold text-base">Activity</h2>
+      <h2 class="text-foreground font-semibold text-base">{m.activity_feed_title()}</h2>
       <div class="flex items-center gap-2">
         {#if onViewAll}
-<!-- i18n-ignore: pending migration -->
-          <Button variant="ghost" size="sm" icon={History} onclick={onViewAll}>View all</Button>
+          <Button variant="ghost" size="sm" icon={History} onclick={onViewAll}>{m.activity_feed_view_all()}</Button>
         {/if}
         {#if hasToken && onRefresh}
           <Button
@@ -94,8 +93,7 @@
       <div class="w-12 h-12 rounded-full bg-card flex items-center justify-center">
         <KeyRound size={22} class="text-muted" />
       </div>
-<!-- i18n-ignore: pending migration -->
-      <p class="text-muted text-sm">Connect GitHub to see activity</p>
+      <p class="text-muted text-sm">{m.activity_feed_connect_github()}</p>
       <p class="text-muted-foreground text-xs max-w-[260px]">
         Sign in with GitHub in Settings to view commits, issues, and team changes.
       </p>
@@ -119,8 +117,7 @@
       <div class="w-12 h-12 rounded-full bg-card flex items-center justify-center">
         <GitCommit size={22} class="text-muted" />
       </div>
-<!-- i18n-ignore: pending migration -->
-      <p class="text-muted text-sm">No commits found</p>
+      <p class="text-muted text-sm">{m.activity_feed_no_commits()}</p>
     </div>
   {/if}
 

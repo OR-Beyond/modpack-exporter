@@ -2,6 +2,7 @@
   First-run / settings modal — modpack root (via ProfileSelector) + export dir.
 -->
 <script lang="ts">
+  import { m } from '@shared/i18n/paraglide/messages.js';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import ProfileSelector from './ProfileSelector.svelte';
   import { getCachedSetting, setCachedSetting } from '@/lib/utils/settingsCache';
@@ -75,8 +76,7 @@
 
 <Modal open onClose={onClose} {dismissible} widthClass="w-[500px]">
   <ModalHeader onClose={dismissible ? onClose : undefined}>
-<!-- i18n-ignore: pending migration -->
-    <h2 class="text-foreground font-semibold text-base">Welcome to ORB Modpack Exporter</h2>
+    <h2 class="text-foreground font-semibold text-base">{m.settingsmodal_index_welcome_to_orb_modpack_exporter()}</h2>
   </ModalHeader>
 
   <div class="p-5 flex flex-col gap-5 overflow-y-auto flex-1">
@@ -86,8 +86,7 @@
       </label>
       <p class="text-muted text-xs mb-2">
         Detected from every major launcher on this machine (must contain a{' '}
-<!-- i18n-ignore: pending migration -->
-        <code class="bg-line/10 px-1 rounded">mods/</code> subfolder), or pick one manually.
+        <code class="bg-line/10 px-1 rounded">{m.settingsmodal_index_mods()}</code> subfolder), or pick one manually.
       </p>
       <ProfileSelector selectedPath={modpackRoot} onSelected={handleProfileSelected} />
     </div>
@@ -98,8 +97,7 @@
       </label>
       <p class="text-muted text-xs mb-2">
         Where <code class="bg-line/10 px-1 rounded">.mrpack</code> files are saved.
-<!-- i18n-ignore: pending migration -->
-        Defaults to <code class="bg-line/10 px-1 rounded">modpack_root/Modpack Export/</code>.
+        Defaults to <code class="bg-line/10 px-1 rounded">{m.settingsmodal_index_modpack_root_modpack_export()}</code>.
       </p>
       <div class="flex gap-2">
         <div class="flex-1">
@@ -119,13 +117,11 @@
   <ModalFooter>
     <div class="mr-auto">
       {#if showSkip}
-<!-- i18n-ignore: pending migration -->
-        <Button variant="ghost" onclick={handleSkip}>Skip, I'll configure later</Button>
+        <Button variant="ghost" onclick={handleSkip}>{m.settingsmodal_index_skip_i_ll_configure_later()}</Button>
       {/if}
     </div>
     {#if dismissible && !showSkip}
-<!-- i18n-ignore: pending migration -->
-      <Button variant="ghost" onclick={onClose}>Cancel</Button>
+      <Button variant="ghost" onclick={onClose}>{m.settingsmodal_index_cancel()}</Button>
     {/if}
     <Button variant="primary" loading={isSaving} disabled={!modpackRoot.trim()} onclick={handleSave}>
       {isSaving ? 'Saving…' : 'Save'}

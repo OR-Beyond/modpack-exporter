@@ -3,6 +3,7 @@
   auto-sync, and all modal orchestration.
 -->
 <script lang="ts">
+  import { m } from '@shared/i18n/paraglide/messages.js';
   import Loader2 from '@lucide/svelte/icons/loader-2';
 
   import Header, { type Page } from './lib/components/Header/index.svelte';
@@ -654,8 +655,7 @@
 </script>
 
 {#if __SANDBOX__}
-<!-- i18n-ignore: pending migration -->
-  <div class="fixed top-0 inset-x-0 z-[9999] bg-danger text-on-accent text-center text-xs font-bold py-1">SANDBOX — nothing here is real</div>
+  <div class="fixed top-0 inset-x-0 z-[9999] bg-danger text-on-accent text-center text-xs font-bold py-1">{m.app_sandbox_nothing_here_is_real()}</div>
 {/if}
 {#if authState === 'loading'}
   <!-- ── Render: loading splash ── -->
@@ -678,8 +678,7 @@
         <div class="flex justify-center mb-5">
           <BrandLogo sizeClass="w-16 h-16" />
         </div>
-<!-- i18n-ignore: pending migration -->
-        <h2 class="text-foreground text-lg font-semibold mb-2">Welcome to ORB Modpack Exporter</h2>
+        <h2 class="text-foreground text-lg font-semibold mb-2">{m.app_welcome_to_orb_modpack_exporter()}</h2>
         <p class="text-muted text-sm mb-7 leading-relaxed">
           Sign in with your GitHub account to get started with modpack collaboration.
           You must be a member of the OR-Beyond organization.

@@ -1,5 +1,6 @@
 <!-- Post-sync summary popup — updated/added/removed mods and changed files. -->
 <script lang="ts">
+  import { m } from '@shared/i18n/paraglide/messages.js';
   import CheckCircle2 from '@lucide/svelte/icons/circle-check-big';
   import type { PullFileChange, PullModEntry, PullModUpdate } from '../../types';
   import Modal from '../base/Modal.svelte';
@@ -43,8 +44,7 @@
     <div class="flex items-center gap-2.5">
       <CheckCircle2 size={16} class="text-success flex-shrink-0" />
       <div>
-<!-- i18n-ignore: pending migration -->
-        <p class="text-foreground font-semibold text-[15px] leading-tight">Sync Complete</p>
+        <p class="text-foreground font-semibold text-[15px] leading-tight">{m.pullresultpopup_index_sync_complete()}</p>
         {#if parts.length > 0}
           <p class="text-xs mt-0.5 text-muted-foreground">{parts.join(' · ')}</p>
         {/if}
@@ -136,7 +136,6 @@
     <p class="text-xs text-muted-foreground mr-auto">
       Click anywhere outside or press "Got it" to dismiss
     </p>
-<!-- i18n-ignore: pending migration -->
-    <Button variant="secondary" onclick={onDismiss}>Got it</Button>
+    <Button variant="secondary" onclick={onDismiss}>{m.pullresultpopup_index_got_it()}</Button>
   </ModalFooter>
 </Modal>

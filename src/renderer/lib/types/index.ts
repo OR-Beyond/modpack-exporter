@@ -331,6 +331,7 @@ declare global {
   interface Window {
     electron: {
       platform: string;
+      initialLocale: string;
       isSandbox: boolean;
       sandbox: null | {
         getViolations: () => Promise<{ kind: string; detail: string; at: string }[]>;
