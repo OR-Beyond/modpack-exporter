@@ -52,6 +52,9 @@ const api = {
     getAutoSyncOnLaunch: () => ipcRenderer.invoke('settings:get-auto-sync'),
     setAutoSyncOnLaunch: (enabled: boolean) => ipcRenderer.invoke('settings:set-auto-sync', { enabled }),
   },
+  i18n: {
+    setLocale: (code: string) => ipcRenderer.invoke('i18n:set-locale', code),
+  },
   config: {
     read: () => ipcRenderer.invoke('config:read'),
     write: (data: unknown) => ipcRenderer.invoke('config:write', data),

@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { langPlugin } from './src/renderer/lib/i18n/langPlugin';
+import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import path from 'path';
 
 const isSandbox = process.env.ORB_SANDBOX === '1';
@@ -13,7 +13,7 @@ export default defineConfig({
     outDir: path.resolve(__dirname, '.vite/renderer/main_window'),
     emptyOutDir: true,
   },
-  plugins: [svelte(), langPlugin()],
+  plugins: [svelte(), paraglideVitePlugin({ project: path.resolve(__dirname, 'project.inlang'), outdir: path.resolve(__dirname, 'src/shared/i18n/paraglide'), strategy: ['custom-persisted', 'baseLocale'], emitTsDeclarations: true })],
   resolve: {
     alias: { '@': path.resolve(__dirname, 'src/renderer'), '@shared': path.resolve(__dirname, 'src/shared') },
   },

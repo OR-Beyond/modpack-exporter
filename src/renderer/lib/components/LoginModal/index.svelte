@@ -117,6 +117,7 @@
   <ModalHeader onClose={handleCancel} locked={status === 'success'}>
     <div class="flex items-center gap-2">
       <GithubIcon size={16} class="text-foreground" />
+<!-- i18n-ignore: pending migration -->
       <h2 class="text-foreground font-semibold text-base">Sign in to GitHub</h2>
     </div>
   </ModalHeader>
@@ -126,6 +127,7 @@
     {#if status === 'requesting'}
       <div class="flex flex-col items-center gap-3 py-8">
         <Loader2 size={28} class="animate-spin text-muted" />
+<!-- i18n-ignore: pending migration -->
         <p class="text-muted text-sm">Requesting device code…</p>
       </div>
     {/if}
@@ -174,6 +176,7 @@
         <div class="w-12 h-12 rounded-full flex items-center justify-center bg-success/15">
           <Check size={24} class="text-success" />
         </div>
+<!-- i18n-ignore: pending migration -->
         <p class="text-foreground text-sm font-medium">Signed in successfully</p>
       </div>
     {/if}
@@ -183,8 +186,10 @@
         <div class="w-12 h-12 rounded-full flex items-center justify-center bg-brand/15">
           <AlertCircle size={24} class="text-brand" />
         </div>
+<!-- i18n-ignore: pending migration -->
         <p class="text-foreground text-sm font-medium">Sign-in failed</p>
         {#if error}<p class="text-muted text-xs max-w-[320px]">{error}</p>{/if}
+<!-- i18n-ignore: pending migration -->
         <Button variant="primary" class="mt-2" onclick={onClose}>Close</Button>
       </div>
     {/if}
@@ -196,6 +201,7 @@
       <button onclick={handleOpenBrowser} class="flex items-center gap-1.5 text-xs font-medium hover:underline text-primary">
         Open browser <ExternalLink size={11} />
       </button>
+<!-- i18n-ignore: pending migration -->
       <Button variant="ghost" size="sm" onclick={handleCancel}>Cancel</Button>
     </div>
   {/if}

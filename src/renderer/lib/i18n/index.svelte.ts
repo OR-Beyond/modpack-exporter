@@ -1,88 +1,102 @@
-import { parseLang } from './parser';
-
-export type { LangFile, LangMeta } from './parser';
-
-const modules = import.meta.glob('../../locales/*.lang', { eager: true });
-const isDev = import.meta.env.DEV;
-
-export interface LocaleEntry {
-  code: string;
-  meta: import('./parser').LangMeta;
-  messages: Record<string, string>;
-}
-
-function codeFromPath(p: string): string {
-  const m = p.match(/\/([^/]+)\.lang$/);
-  return m ? m[1] : p;
-}
-
-export const locales: LocaleEntry[] = Object.entries(modules)
-  .filter(([p]) => isDev || !p.includes('en-XA'))
-  .map(([p, mod]: any) => ({
-  code: codeFromPath(p),
-  meta: mod.default.meta,
-  messages: mod.default.messages,
-}));
-
-export function findLocale(code: string): LocaleEntry | undefined {
-  return locales.find(l => l.code === code) ?? locales.find(l => l.code === code.split('-')[0]);
-}
+import { baseLocale, locales as paraglideLocales, isLocale, type Locale } from '@shared/i18n/paraglide/runtime.js';
+import { m } from '@shared/i18n/paraglide/messages.js';
+import { overwriteGetLocale, overwriteSetLocale, defineCustomClientStrategy } from '@shared/i18n/paraglide/runtime.js';
+import { ipc } from '../ipc';
 
 const STORAGE_KEY = 'orb.locale';
 
-const initialLocale = localStorage.getItem(STORAGE_KEY) || 'en';
-let currentCode = $state<string>(findLocale(initialLocale) ? initialLocale : 'en');
+let currentCode = $state<string>(baseLocale as string);
+
+function validLocale(code: string): boolean {
+  return (paraglideLocales as unknown as string[]).includes(code);
+}
+
+function readStored(): string {
+  let code: string = baseLocale;
+  try {
+    const v = localStorage.getItem(STORAGE_KEY);
+    if (v && isLocale(v) && validLocale(v)) code = v;
+    else if (v && !(isLocale(v) && validLocale(v))) {
+      // invalid persisted value: fall back and rewrite
+      try { localStorage.setItem(STORAGE_KEY, baseLocale); } catch {}
+    }
+  } catch {}
+  return code;
+}
+
+function persist(code: string): void {
+  try { localStorage.setItem(STORAGE_KEY, code); } catch {}
+  try { void ipc.i18n.setLocale(code); } catch {}
+}
+
+// Register custom client strategy (kept for documentation/strategy array alignment).
+defineCustomClientStrategy('custom-persisted', {
+  getLocale: () => currentCode,
+  setLocale: (code: string) => {
+    if (isLocale(code) && validLocale(code)) persist(code);
+  },
+});
+
+currentCode = readStored();
+
+overwriteGetLocale(() => currentCode as any);
+overwriteSetLocale((newLocale: string) => {
+  if (isLocale(newLocale) && validLocale(newLocale)) {
+    currentCode = newLocale;
+    persist(newLocale);
+  } else if (isLocale(newLocale)) {
+    // not in locales list: fall back to base
+    currentCode = baseLocale;
+    persist(baseLocale);
+  }
+});
+
+export interface LocaleEntry {
+  code: string;
+  meta: { nativeName: string; direction: 'ltr' | 'rtl' };
+}
+
+function displayName(code: string): string {
+  try {
+    return new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+export const locales: LocaleEntry[] = (paraglideLocales as unknown as string[]).map(code => ({
+  code,
+  meta: {
+    nativeName: displayName(code),
+    direction: (code === 'ar' || code === 'he' || code === 'fa') ? 'rtl' : 'ltr',
+  },
+}));
 
 export const i18n = {
   get locale(): string { return currentCode; },
   setLocale(code: string) {
-    if (!findLocale(code)) return;
+    if (!isLocale(code) || !validLocale(code)) {
+      currentCode = baseLocale;
+      persist(baseLocale);
+      return;
+    }
     currentCode = code;
-    try { localStorage.setItem(STORAGE_KEY, code); } catch {}
-    document.documentElement.lang = code;
-    document.documentElement.dir = findLocale(code)?.meta.direction ?? 'ltr';
+    persist(code);
+    try { document.documentElement.lang = code; } catch {}
   },
   t(key: string, params?: Record<string, string | number>): string {
-    const entry = findLocale(currentCode) ?? locales[0];
-    const base = findLocale('en') ?? locales[0];
-    let msg = entry.messages[key];
-    if (msg === undefined) {
-      msg = base.messages[key];
-      if (msg === undefined) {
-        if (import.meta.env.DEV) {
-          // eslint-disable-next-line no-console
-          console.warn(`[i18n] missing key: ${key}`);
-        }
-        return key;
-      }
-      if (import.meta.env.DEV && currentCode !== 'en') {
-        // eslint-disable-next-line no-console
-        console.warn(`[i18n] missing key in ${currentCode}: ${key}`);
-      }
+    const fn = (m as any)[key];
+    if (typeof fn === 'function') {
+      try { return params ? fn(params) : fn(); } catch { return key; }
     }
-    if (!params) return msg as string;
-    return format(msg, params, currentCode);
+    return key;
   },
 };
 
-function format(msg: string, params: Record<string, string | number>, locale: string): string {
-  // plural blocks: {var, plural, one {...} few {...} many {...} other {...}}
-  msg = msg.replace(/\{(\w+),\s*plural,(.*)\}/g, (_m, varName, rest) => {
-    const n = Number(params[varName]);
-    let category = 'other';
-    try { category = new Intl.PluralRules(locale).select(n); } catch {}
-    const formRegex = new RegExp(category + '\\s*\\{([^}]*)\\}');
-    let fm = rest.match(formRegex);
-    if (!fm) fm = rest.match(/other\s*\{([^}]*)\}/);
-    const template = fm ? fm[1] : '';
-    return template.replace(/#/g, String(n));
-  });
-  msg = msg.replace(/\{(\w+)\}/g, (_m, k) => (params[k] !== undefined ? String(params[k]) : `{${k}}`));
-  return msg;
+export function initI18n(_defaultLocale?: string): void {
+  const stored = readStored();
+  i18n.setLocale(stored);
 }
 
-export function initI18n(_defaultLocale?: string): void {
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored && findLocale(stored)) { i18n.setLocale(stored); return; }
-  i18n.setLocale('en');
-}
+// Re-export paraglide message bundle for convenience
+export { m };

@@ -8,6 +8,7 @@ import yaml from 'js-yaml';
 import { autoUpdater } from 'electron-updater';
 
 import { store, StoreSchema } from './store';
+import { setMainLocale } from './i18n';
 const isSandbox = __SANDBOX__;
 import { IsomorphicGitProvider } from './git';
 import { buildExport, hashFile, migrateManifestEntries, toErrorPayload, validateMrpackIndex, validateZipEntryNames, hasErrors } from './export';
@@ -653,7 +654,7 @@ async function findPortableLauncherBases(): Promise<Map<string, string[]>> {
     return LAUNCHER_DEFS.find(def => def.portablePrefixes.some(p => lower.startsWith(p))) ?? null;
   }
 
-  function scanDir(dir: string, depth: number): void {
+  async function scanDir(dir: string, depth: number): Promise<void> {
     let entries: fs.Dirent[];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
 
@@ -674,11 +675,11 @@ async function findPortableLauncherBases(): Promise<Map<string, string[]>> {
         continue; // don't recurse into a matched launcher folder
       }
 
-      if (depth < 3) scanDir(fullPath, depth + 1);
+      if (depth < 3) await scanDir(fullPath, depth + 1);
     }
   }
 
-  for (const drive of drives) scanDir(drive, 0);
+  for (const drive of drives) await scanDir(drive, 0);
   return found;
 }
 
@@ -690,12 +691,14 @@ async function findPortableLauncherBases(): Promise<Map<string, string[]>> {
 async function scanAllLauncherProfiles(): Promise<LauncherProfileGroup[]> {
   const portableBases = await findPortableLauncherBases();
 
-  const groups: LauncherProfileGroup[] = LAUNCHER_DEFS.map(def => {
+  const groups: LauncherProfileGroup[] = [];
+  for (const def of LAUNCHER_DEFS) {
     const bases = [...getKnownBaseDirs(def), ...(portableBases.get(def.id) ?? [])];
     const profiles: LauncherProfileEntry[] = [];
     const seenPaths = new Set<string>();
 
     for (const base of bases) {
+      await new Promise<void>(resolve => setImmediate(resolve));
       if (!base || !fs.existsSync(base)) continue;
       const instancesDir = def.instancesSubdir ? path.join(base, def.instancesSubdir) : base;
       if (!fs.existsSync(instancesDir)) continue;
@@ -708,8 +711,8 @@ async function scanAllLauncherProfiles(): Promise<LauncherProfileGroup[]> {
     }
 
     profiles.sort((a, b) => a.name.localeCompare(b.name));
-    return { launcher: def.displayName, launcherIcon: def.id, profiles };
-  });
+    groups.push({ launcher: def.displayName, launcherIcon: def.id, profiles });
+  }
 
   return groups.filter(g => g.profiles.length > 0);
 }
@@ -1408,6 +1411,7 @@ function registerIpc() {
   ipcMain.handle('settings:get', (_e, key: keyof StoreSchema) => store.get(key) || null);
   ipcMain.handle('settings:set', (_e, key: keyof StoreSchema, val: string) => store.set(key, val));
   ipcMain.handle('settings:get-all', () => store.store);
+  ipcMain.handle('i18n:set-locale', (_e, code: string) => { setMainLocale(code); return true; });
   ipcMain.handle('settings:test-webhook', async (_e, { url }: { url: string }) => {
     if (!url) return { success: false, error: 'No webhook URL provided' };
     const embed = {

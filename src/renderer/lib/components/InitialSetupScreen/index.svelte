@@ -57,6 +57,7 @@
       <div class="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-danger/10">
         <AlertTriangle size={22} class="text-danger" />
       </div>
+<!-- i18n-ignore: pending migration -->
       <h2 class="text-foreground font-semibold text-[17px] mb-1.5">Setup couldn’t finish</h2>
       <p class="text-muted text-sm leading-relaxed mb-1">
         We couldn’t download the modpack. Your files were not changed — you can safely retry.
@@ -66,6 +67,7 @@
           {error}
         </p>
       {/if}
+<!-- i18n-ignore: pending migration -->
       <Button variant="primary" icon={RotateCw} class="mt-2" onclick={onRetry}>Retry setup</Button>
     </div>
   </div>

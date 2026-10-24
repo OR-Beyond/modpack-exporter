@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import Badge from '../base/Badge.svelte';
+  import { m } from '@shared/i18n/paraglide/messages.js';
 
   export type ModStatus = 'added' | 'updated' | 'removed';
 
@@ -18,13 +19,13 @@
 </script>
 
 {#if status === 'added'}
-  <Badge tone="success">Added</Badge>
+  <Badge tone="success">{m.mod_status_added()}</Badge>
 {:else if status === 'removed'}
-  <Badge tone="danger">Removed</Badge>
+  <Badge tone="danger">{m.mod_status_removed()}</Badge>
 {:else if oldVersionNumber && versionNumber && oldVersionNumber !== versionNumber}
   <span class="text-xs text-muted-foreground flex-shrink-0">
     {oldVersionNumber} → {versionNumber}
   </span>
 {:else}
-  <Badge tone="warning">Updated</Badge>
+  <Badge tone="warning">{m.mod_status_updated()}</Badge>
 {/if}

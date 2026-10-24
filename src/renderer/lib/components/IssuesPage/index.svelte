@@ -96,6 +96,7 @@
 <div class="flex-1 flex flex-col overflow-hidden">
   <div class="flex items-center justify-between px-6 py-4 border-b border-line/6 flex-shrink-0">
     <div class="flex items-center gap-4">
+<!-- i18n-ignore: pending migration -->
       <h2 class="text-foreground font-semibold text-base">Issues</h2>
       <div class="flex items-center gap-0.5">
         {#each STATE_FILTERS as f (f.value)}
@@ -175,8 +176,10 @@
     {:else if error}
       <div class="flex flex-col items-center justify-center h-full gap-3">
         <TriangleAlert size={28} class="text-warning" />
+<!-- i18n-ignore: pending migration -->
         <p class="text-foreground text-sm font-medium">Couldn't load issues</p>
         <p class="text-muted text-xs max-w-sm text-center">{error}</p>
+<!-- i18n-ignore: pending migration -->
         <Button variant="soft" size="sm" icon={RefreshCw} onclick={() => void load()}>Try again</Button>
       </div>
     {:else if visibleIssues.length === 0}
@@ -210,6 +213,7 @@
                         class="flex items-center gap-1 px-1.5 py-1 rounded-[6px] text-xs text-muted hover:text-foreground hover:bg-line/4 transition-colors"
                       >
                         {#if expanded.has(issue.number)}<ChevronDown size={13} />{:else}<ChevronRight size={13} />{/if}
+<!-- i18n-ignore: pending migration -->
                         <span>Description</span>
                       </button>
                     {/if}

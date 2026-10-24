@@ -18,11 +18,11 @@
     "build:main": "bunx vite build --config vite.main.config.ts",
     "build:preload": "bunx vite build --config vite.preload.config.ts",
     "build:renderer": "bunx vite build --config vite.renderer.config.mts",
-    "build": "bun run build:main && bun run build:preload && bun run build:renderer",
-    "lint": "tsc -b",
-    "typecheck": "tsc -b",
+    "build": "bun run i18n:compile && bun run build:main && bun run build:preload && bun run build:renderer",
+    "lint": "bun run i18n:compile && tsc -b",
+    "typecheck": "bun run i18n:compile && tsc -b",
     "svelte-check": "bunx svelte-check --tsconfig ./tsconfig.renderer.json",
-    "test": "vitest run",
+    "test": "bun run i18n:compile && vitest run",
     "test:watch": "vitest",
     "package": "bun run build && bunx electron-builder --config electron-builder.config.cjs --dir",
     "dist": "bun run build && bunx electron-builder --config electron-builder.config.cjs",
@@ -39,7 +39,8 @@
     "release:status": "bun run scripts/release/status.ts",
     "verify:mrpack": "bun run scripts/verify-mrpack.ts",
     "dev": "ORB_DEV=1 bun run build && ORB_DEV=1 bunx electron .",
-    "secret-scan": "bun run scripts/secret-scan.ts"
+    "secret-scan": "bun run scripts/secret-scan.ts",
+    "i18n:compile": "paraglide-js compile --project ./project.inlang --outdir ./src/shared/i18n/paraglide --strategy custom-persisted baseLocale --emit-ts-declarations"
   },
   "author": "ORB Team",
   "license": "MIT",
@@ -59,7 +60,9 @@
     "tailwindcss": "^3.4.19",
     "typescript": "5.9.3",
     "vite": "^5.4.21",
-    "vitest": "2.1.9"
+    "vitest": "2.1.9",
+    "@inlang/paraglide-js": "2.29.1",
+    "@inlang/plugin-message-format": "4.5.5"
   },
   "dependencies": {
     "@lucide/svelte": "1.61.0",

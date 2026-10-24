@@ -654,6 +654,7 @@
 </script>
 
 {#if __SANDBOX__}
+<!-- i18n-ignore: pending migration -->
   <div class="fixed top-0 inset-x-0 z-[9999] bg-danger text-on-accent text-center text-xs font-bold py-1">SANDBOX — nothing here is real</div>
 {/if}
 {#if authState === 'loading'}
@@ -677,6 +678,7 @@
         <div class="flex justify-center mb-5">
           <BrandLogo sizeClass="w-16 h-16" />
         </div>
+<!-- i18n-ignore: pending migration -->
         <h2 class="text-foreground text-lg font-semibold mb-2">Welcome to ORB Modpack Exporter</h2>
         <p class="text-muted text-sm mb-7 leading-relaxed">
           Sign in with your GitHub account to get started with modpack collaboration.

@@ -64,9 +64,11 @@
   <!-- Header row: title + view all + refresh -->
   {#if showHeader}
     <div class="flex items-center justify-between mb-4">
+<!-- i18n-ignore: pending migration -->
       <h2 class="text-foreground font-semibold text-base">Activity</h2>
       <div class="flex items-center gap-2">
         {#if onViewAll}
+<!-- i18n-ignore: pending migration -->
           <Button variant="ghost" size="sm" icon={History} onclick={onViewAll}>View all</Button>
         {/if}
         {#if hasToken && onRefresh}
@@ -92,6 +94,7 @@
       <div class="w-12 h-12 rounded-full bg-card flex items-center justify-center">
         <KeyRound size={22} class="text-muted" />
       </div>
+<!-- i18n-ignore: pending migration -->
       <p class="text-muted text-sm">Connect GitHub to see activity</p>
       <p class="text-muted-foreground text-xs max-w-[260px]">
         Sign in with GitHub in Settings to view commits, issues, and team changes.
@@ -116,6 +119,7 @@
       <div class="w-12 h-12 rounded-full bg-card flex items-center justify-center">
         <GitCommit size={22} class="text-muted" />
       </div>
+<!-- i18n-ignore: pending migration -->
       <p class="text-muted text-sm">No commits found</p>
     </div>
   {/if}

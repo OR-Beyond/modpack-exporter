@@ -255,6 +255,7 @@
         {#if !isExpanded && !isLoaded && fetchLoading}
           <div class="flex items-center gap-1.5 text-muted-foreground">
             <Loader2 size={11} class="animate-spin" />
+<!-- i18n-ignore: pending migration -->
             <span class="text-xs">Loading…</span>
           </div>
         {/if}
@@ -294,12 +295,14 @@
         {#if !isLoaded && fetchLoading}
           <div class="flex items-center gap-1.5 text-muted-foreground">
             <Loader2 size={11} class="animate-spin" />
+<!-- i18n-ignore: pending migration -->
             <span class="text-xs">Loading changes…</span>
           </div>
         {/if}
 
         <!-- Placeholder before first load attempt -->
         {#if !isLoaded && !fetchLoading}
+<!-- i18n-ignore: pending migration -->
           <p class="text-xs text-muted-foreground">Loading…</p>
         {/if}
 
@@ -416,6 +419,7 @@
 
             <!-- Nothing to show -->
             {#if displayMods.length === 0 && ungroupedFiles.length === 0}
+<!-- i18n-ignore: pending migration -->
               <p class="text-xs text-muted-foreground">No file changes recorded</p>
             {/if}
           </div>

@@ -19,6 +19,7 @@
 
 <div class="flex-1 flex flex-col overflow-hidden">
   <div class="flex items-center justify-between px-6 py-4 border-b border-line/6 flex-shrink-0">
+<!-- i18n-ignore: pending migration -->
     <h2 class="text-foreground font-semibold text-base">Change History</h2>
     <Badge tone="neutral">
       {commits.length} commit{commits.length !== 1 ? 's' : ''}

@@ -354,6 +354,9 @@ declare global {
         getAutoSyncOnLaunch: () => Promise<boolean>;
         setAutoSyncOnLaunch: (enabled: boolean) => Promise<void>;
       };
+      i18n: {
+        setLocale: (code: string) => Promise<boolean>;
+      };
       config: {
         read: () => Promise<{ success: boolean; data?: AppConfig; error?: string }>;
         write: (data: unknown) => Promise<{ success: boolean; error?: string }>;

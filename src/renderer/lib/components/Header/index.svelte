@@ -135,6 +135,7 @@
             <img src={user.avatar_url} alt={user.login} class="w-8 h-8 rounded-full flex-shrink-0" />
             <div class="min-w-0">
               <p class="text-foreground text-sm font-medium truncate">{user.login}</p>
+<!-- i18n-ignore: pending migration -->
               <p class="text-muted text-xs">View profile</p>
             </div>
           </button>
@@ -146,6 +147,7 @@
             class="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-line/5 transition-colors text-left text-[13px]"
           >
             <LogOut size={14} class="text-muted" />
+<!-- i18n-ignore: pending migration -->
             <span class="text-foreground">Log out</span>
           </button>
         </div>

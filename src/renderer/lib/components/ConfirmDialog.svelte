@@ -13,6 +13,7 @@
     confirmLabel?: string;
     cancelLabel?: string;
     variant?: 'default' | 'danger' | 'warning';
+// i18n-ignore: type annotation
     onConfirm: () => void | Promise<void>;
     onCancel: () => void;
   }

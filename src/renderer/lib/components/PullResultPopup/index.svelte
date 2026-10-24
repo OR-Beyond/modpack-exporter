@@ -43,6 +43,7 @@
     <div class="flex items-center gap-2.5">
       <CheckCircle2 size={16} class="text-success flex-shrink-0" />
       <div>
+<!-- i18n-ignore: pending migration -->
         <p class="text-foreground font-semibold text-[15px] leading-tight">Sync Complete</p>
         {#if parts.length > 0}
           <p class="text-xs mt-0.5 text-muted-foreground">{parts.join(' · ')}</p>
@@ -135,6 +136,7 @@
     <p class="text-xs text-muted-foreground mr-auto">
       Click anywhere outside or press "Got it" to dismiss
     </p>
+<!-- i18n-ignore: pending migration -->
     <Button variant="secondary" onclick={onDismiss}>Got it</Button>
   </ModalFooter>
 </Modal>

@@ -70,6 +70,7 @@
 >
   <!-- Modpack Info -->
   <Card class="p-3">
+<!-- i18n-ignore: pending migration -->
     <h3 class="text-foreground font-semibold text-xs uppercase tracking-wide mb-2">Modpack Info</h3>
     <div class="flex flex-col gap-2">
       {#if config}
@@ -78,12 +79,14 @@
         {@render row('Modrinth release', modrinthRelease ? `v${modrinthRelease}` : 'N/A')}
         {@render row('Minecraft', config.minecraft_version)}
         <div>
+<!-- i18n-ignore: pending migration -->
           <span class="text-muted text-xs block mb-1.5">Mode</span>
           <ModeToggle mode={profileMode} onChange={onModeChange} />
         </div>
         <div class="h-px bg-line/6 my-0.5"></div>
         {@render row('Last export', lastExportTime ? timeAgo(lastExportTime) : 'Never')}
       {:else}
+<!-- i18n-ignore: pending migration -->
         <p class="text-muted text-xs">No config loaded</p>
       {/if}
     </div>
@@ -91,6 +94,7 @@
 
   <!-- Team Sync -->
   <Card class="p-3">
+<!-- i18n-ignore: pending migration -->
     <h3 class="text-foreground font-semibold text-xs uppercase tracking-wide mb-2">Team Sync</h3>
     <div class="flex flex-col gap-1.5 mb-3">
       {#if syncStatus.branch}
@@ -150,8 +154,10 @@
 
   <!-- Bugs -->
   <Card class="p-3">
+<!-- i18n-ignore: pending migration -->
     <h3 class="text-foreground font-semibold text-xs uppercase tracking-wide mb-2">Bugs</h3>
     {#if issues.length === 0}
+<!-- i18n-ignore: pending migration -->
       <p class="text-muted text-xs">No open issues</p>
     {:else}
       <div class="flex flex-col gap-1">

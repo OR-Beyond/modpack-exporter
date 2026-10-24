@@ -5,6 +5,7 @@
   import type { ChangelogDiff, ChangelogResult } from '../../types';
   import ModStatusBadge, { type ModStatus } from '../common/ModStatusBadge.svelte';
   import FileList from './FileList.svelte';
+  import ModChangesPanel from '../ModChanges/ModChangesPanel.svelte';
 
   interface Props {
     result: ChangelogResult;
@@ -30,6 +31,15 @@
           ...d.addedFiles.map(f => ({ f, status: 'added' as const })),
           ...d.removedFiles.map(f => ({ f, status: 'removed' as const })),
           ...d.changedFiles.map(f => ({ f, status: 'changed' as const })),
+        ]
+      : [],
+  );
+  const modItems = $derived(
+    d
+      ? [
+          ...d.addedMods.map(m => ({ name: m.name, iconUrl: null as string | null, status: 'added' as const, fileName: m.path })),
+          ...d.updatedMods.map(m => ({ name: m.name, iconUrl: null as string | null, status: 'updated' as const, fileName: m.path })),
+          ...d.removedMods.map(m => ({ name: m.name, iconUrl: null as string | null, status: 'removed' as const, fileName: m.path })),
         ]
       : [],
   );
@@ -75,9 +85,7 @@
     {#if d.from}
       <p class="text-[11px] text-muted-foreground">Comparing against v{d.from}</p>
     {/if}
-    {@render modList(d.addedMods, 'added', 'bg-success', 'text-success', 'Added Mods')}
-    {@render modList(d.removedMods, 'removed', 'bg-brand', 'text-brand', 'Removed Mods')}
-    {@render modList(d.updatedMods, 'updated', 'bg-warning', 'text-warning', 'Updated Mods')}
+    <ModChangesPanel items={modItems} variant="export" />
     {#if allFiles.length > 0}
       <FileList all={allFiles} />
     {/if}

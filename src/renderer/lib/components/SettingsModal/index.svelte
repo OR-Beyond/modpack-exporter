@@ -75,6 +75,7 @@
 
 <Modal open onClose={onClose} {dismissible} widthClass="w-[500px]">
   <ModalHeader onClose={dismissible ? onClose : undefined}>
+<!-- i18n-ignore: pending migration -->
     <h2 class="text-foreground font-semibold text-base">Welcome to ORB Modpack Exporter</h2>
   </ModalHeader>
 
@@ -85,6 +86,7 @@
       </label>
       <p class="text-muted text-xs mb-2">
         Detected from every major launcher on this machine (must contain a{' '}
+<!-- i18n-ignore: pending migration -->
         <code class="bg-line/10 px-1 rounded">mods/</code> subfolder), or pick one manually.
       </p>
       <ProfileSelector selectedPath={modpackRoot} onSelected={handleProfileSelected} />
@@ -96,6 +98,7 @@
       </label>
       <p class="text-muted text-xs mb-2">
         Where <code class="bg-line/10 px-1 rounded">.mrpack</code> files are saved.
+<!-- i18n-ignore: pending migration -->
         Defaults to <code class="bg-line/10 px-1 rounded">modpack_root/Modpack Export/</code>.
       </p>
       <div class="flex gap-2">
@@ -116,10 +119,12 @@
   <ModalFooter>
     <div class="mr-auto">
       {#if showSkip}
+<!-- i18n-ignore: pending migration -->
         <Button variant="ghost" onclick={handleSkip}>Skip, I'll configure later</Button>
       {/if}
     </div>
     {#if dismissible && !showSkip}
+<!-- i18n-ignore: pending migration -->
       <Button variant="ghost" onclick={onClose}>Cancel</Button>
     {/if}
     <Button variant="primary" loading={isSaving} disabled={!modpackRoot.trim()} onclick={handleSave}>

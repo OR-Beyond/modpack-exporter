@@ -68,6 +68,10 @@ export const ipc = {
       window.electron.settings.setAutoSyncOnLaunch(enabled),
   },
 
+  i18n: {
+    setLocale: (code: string): Promise<boolean> => window.electron.i18n.setLocale(code),
+  },
+
   config: {
     read: (): Promise<{ success: boolean; data?: AppConfig; error?: string }> =>
       window.electron.config.read(),
