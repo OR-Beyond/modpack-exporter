@@ -2,6 +2,7 @@
   Export flow — version + output path, changelog generation/editing, .mrpack export.
 -->
 <script lang="ts">
+  import { m } from '@shared/i18n/paraglide/messages.js';
   import AlertCircle from '@lucide/svelte/icons/circle-alert';
   import CheckCircle2 from '@lucide/svelte/icons/circle-check-big';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -24,7 +25,6 @@
   import { bumpPatch, formatSize } from '../../utils/format';
   import { toast } from '../../state/toast.svelte';
   import { ipc } from '../../ipc';
-  import { i18n } from '../../i18n/index.svelte';
 
   interface Props {
     config: AppConfig;
@@ -47,6 +47,18 @@
   let version = $state('');
   let versionNote = $state<string | null>(null);
   let outputPath = $state<string | null>(null);
+  let isLite = $state(false);
+
+  const mainBtnClass = $derived(
+    `flex-1 rounded-lg py-2 text-xs font-medium transition-colors ${
+      isLite ? 'bg-subtle text-muted-foreground' : 'bg-primary text-on-accent'
+    }`,
+  );
+  const liteBtnClass = $derived(
+    `flex-1 rounded-lg py-2 text-xs font-medium transition-colors ${
+      isLite ? 'bg-primary text-on-accent' : 'bg-subtle text-muted-foreground'
+    }`,
+  );
   let phase = $state<Phase>('form');
   let progress = $state<ProgressState>({ stage: '', message: '', percent: 0 });
   let error = $state<string | null>(null);
@@ -63,7 +75,9 @@
   // On mount: try Modrinth API first, fall back to local manifest
   $effect(() => {
     void (async () => {
-      const projectId = (await ipc.settings.get('modrinthProjectId').catch(() => null)) || 'O5wGsyGR';
+      const projectId = isLite
+        ? (config.lite_modrinth_id || '')
+        : ((await ipc.settings.get('modrinthProjectId').catch(() => null)) || 'O5wGsyGR');
 
       const mr = await ipc.export
         .latestModrinthVersion(projectId)
@@ -86,7 +100,7 @@
     })();
   });
 
-  const packName = $derived(config.pack_name);
+  const packName = $derived(isLite ? config.lite_pack_name : config.pack_name);
   const defaultFilename = $derived(`${packName} ${version.trim() || '0.0.0'}.mrpack`);
   const isLocked = $derived(phase === 'generating' || phase === 'exporting');
 
@@ -115,7 +129,7 @@
     });
 
     try {
-      const r = await ipc.export.generateChangelog({ version: version.trim() });
+      const r = await ipc.export.generateChangelog({ version: version.trim(), isLite });
       if (r.success) {
         changelogResult = r;
         changelogText = r.markdown;
@@ -134,20 +148,48 @@
     }
   }
 
-  function translated(key: string): string | null {
-    const value = i18n.t(key);
-    return value === key ? null : value;
-  }
+  const ERROR_TITLE: Record<string, () => string> = {
+    MISSING_FILE_HASH: m.errors_export_missing_file_hash,
+    FILE_HASH_MISMATCH: m.errors_export_file_hash_mismatch,
+    MRPACK_INVALID_INDEX: m.errors_export_mrpack_invalid_index,
+    DISALLOWED_DOWNLOAD_HOST: m.errors_export_disallowed_download_host,
+    UNSAFE_PATH: m.errors_export_unsafe_path,
+    DUPLICATE_PATH: m.errors_export_duplicate_path,
+    OVERRIDE_COLLISION: m.errors_export_override_collision,
+    INVALID_FILE_SIZE: m.errors_export_invalid_file_size,
+    INVALID_ENV: m.errors_export_invalid_env,
+    INVALID_TOP_LEVEL: m.errors_export_invalid_top_level,
+    PATH_TRAVERSAL_IN_ZIP: m.errors_export_path_traversal_in_zip,
+    MISSING_INDEX: m.errors_export_missing_index,
+  };
+
+  const ERROR_CAUSE: Record<string, () => string> = {
+    'local-file-not-found': m.errors_export_cause_local_file_not_found,
+    'entry-has-no-hash': m.errors_export_cause_entry_has_no_hash,
+    'download-url-missing': m.errors_export_cause_download_url_missing,
+    'modrinth-unknown-hash': m.errors_export_cause_modrinth_unknown_hash,
+    'modrinth-unreachable': m.errors_export_cause_modrinth_unreachable,
+    'modrinth-rate-limited': m.errors_export_cause_modrinth_rate_limited,
+    'modrinth-version-lookup-failed': m.errors_export_cause_modrinth_version_lookup_failed,
+    'file-not-in-version': m.errors_export_cause_file_not_in_version,
+    'local-hash-mismatch': m.errors_export_cause_local_hash_mismatch,
+    'url-not-served-by-modrinth': m.errors_export_cause_url_not_served_by_modrinth,
+    'size-mismatch': m.errors_export_cause_size_mismatch,
+    'hash-mismatch': m.errors_export_cause_hash_mismatch,
+  };
 
   function errorTitle(): string {
     if (!errorDetail) return error ?? '';
-    const translatedTitle = translated(`errors.export.${errorDetail.code}`);
-    return translatedTitle ?? errorDetail.detail ?? error ?? '';
+    const fn = ERROR_TITLE[errorDetail.code];
+    return (fn ? fn() : null) ?? errorDetail.detail ?? error ?? '';
   }
 
   function errorCauses(): string[] {
     const causes = errorDetail?.causes ?? (errorDetail?.cause ? [errorDetail.cause] : []);
-    return causes.map(c => translated(`errors.export.cause.${c}`) ?? c.replace(/-/g, ' '));
+    return causes.map(c => {
+      const fn = ERROR_CAUSE[c];
+      return fn ? fn() : c.replace(/-/g, ' ');
+    });
   }
 
   async function handleExport() {
@@ -166,6 +208,7 @@
       const r = await ipc.export.mrpack({
         outputPath,
         version: version.trim(),
+        isLite,
         changelog: changelogText,
         overwriteSnapshot,
         includeFancyMenu,
@@ -222,8 +265,28 @@
     <!-- ── form phase ── -->
     {#if phase === 'form'}
       <div class="p-5 flex flex-col gap-4">
+        <div class="flex flex-col gap-2.5 rounded-lg px-3 py-2.5 bg-subtle border border-line/6">
+          <p class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            {m.exportmodal_index_modpack()}
+          </p>
+          <div class="flex gap-1">
+            <button
+              class={mainBtnClass}
+              onclick={() => (isLite = false)}
+            >
+              {config.pack_name}
+            </button>
+            <button
+              class={liteBtnClass}
+              onclick={() => (isLite = true)}
+            >
+              {config.lite_pack_name}
+            </button>
+          </div>
+        </div>
+
         <div>
-          <label class={LABEL_CLASSES} for="export-version">Version</label>
+          <label class={LABEL_CLASSES} for="export-version">{m.exportmodal_index_version()}</label>
           <Input
             id="export-version"
             bind:value={version}
@@ -234,7 +297,7 @@
         </div>
 
         <div>
-          <label class={LABEL_CLASSES} for="export-output-file">Output file</label>
+          <label class={LABEL_CLASSES} for="export-output-file">{m.exportmodal_index_output_file()}</label>
           {#if outputPath}
             <div class="flex items-center gap-2 rounded-lg px-3 py-2.5 bg-subtle border border-line/6">
               <Package size={13} class="text-muted-foreground flex-shrink-0" />
@@ -264,11 +327,11 @@
           </p>
           <label class="flex items-center gap-2 cursor-pointer select-none">
             <input type="checkbox" bind:checked={includeFancyMenu} class="w-3.5 h-3.5 rounded accent-primary" />
-            <span class="text-xs text-foreground/80">FancyMenu config</span>
+            <span class="text-xs text-foreground/80">{m.exportmodal_index_fancymenu_config()}</span>
           </label>
           <label class="flex items-center gap-2 cursor-pointer select-none">
             <input type="checkbox" bind:checked={includeDefaultOptions} class="w-3.5 h-3.5 rounded accent-primary" />
-            <span class="text-xs text-foreground/80">Default Options config</span>
+            <span class="text-xs text-foreground/80">{m.exportmodal_index_default_options_config()}</span>
           </label>
         </div>
       </div>
@@ -279,7 +342,7 @@
       <div class="p-6 flex flex-col gap-5">
         <div>
           <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-medium text-muted-foreground">Progress</span>
+            <span class="text-xs font-medium text-muted-foreground">{m.exportmodal_index_progress_1()}</span>
             <span class="text-xs font-mono tabular-nums text-link">{progress.percent}%</span>
           </div>
           <ProgressBar percent={progress.percent} color={barColor} />
@@ -308,7 +371,7 @@
         {/if}
         <!-- Visual diff summary -->
         <div>
-          <p class="text-xs font-medium mb-2 text-muted-foreground">Changes detected</p>
+          <p class="text-xs font-medium mb-2 text-muted-foreground">{m.exportmodal_index_changes_detected()}</p>
           <DiffSummary result={changelogResult} />
         </div>
 
@@ -318,7 +381,7 @@
         <!-- Editable changelog -->
         <div>
           <div class="flex items-center justify-between mb-1.5">
-            <label class="text-xs font-medium text-muted-foreground" for="export-changelog-text">Changelog text</label>
+            <label class="text-xs font-medium text-muted-foreground" for="export-changelog-text">{m.exportmodal_index_changelog_text()}</label>
             <button
               onclick={() => (changelogText = originalMarkdown)}
               disabled={changelogText === originalMarkdown}
@@ -347,7 +410,7 @@
               </p>
               <label class="flex items-center gap-2 cursor-pointer select-none">
                 <input type="checkbox" bind:checked={overwriteSnapshot} class="w-3.5 h-3.5 rounded accent-warning" />
-                <span class="text-xs text-muted-foreground">Overwrite existing snapshot and changelog</span>
+                <span class="text-xs text-muted-foreground">{m.exportmodal_index_overwrite_existing_snapshot_and_changelo()}</span>
               </label>
             </div>
           </div>
@@ -360,7 +423,7 @@
       <div class="p-6 flex flex-col gap-5">
         <div>
           <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-medium text-muted-foreground">Progress</span>
+            <span class="text-xs font-medium text-muted-foreground">{m.exportmodal_index_progress()}</span>
             <span class="text-xs font-mono tabular-nums text-link">{progress.percent}%</span>
           </div>
           <ProgressBar percent={progress.percent} color={barColor} />
@@ -381,12 +444,12 @@
         </div>
         <div>
           <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-medium text-muted-foreground">Complete</span>
+            <span class="text-xs font-medium text-muted-foreground">{m.exportmodal_index_complete()}</span>
             <span class="text-xs font-mono tabular-nums text-success">100%</span>
           </div>
           <ProgressBar percent={100} color="rgb(var(--color-success))" />
         </div>
-        <p class="text-sm text-center text-muted-foreground">Export complete!</p>
+        <p class="text-sm text-center text-muted-foreground">{m.exportmodal_index_export_complete()}</p>
         {#if fileSize !== null}
           <div class="flex justify-center">
             <span class="text-xs px-3 py-1 rounded-full font-mono bg-success/10 text-success">
@@ -410,7 +473,7 @@
         <div class="flex items-start gap-2.5 p-3 rounded-lg bg-danger/10 border border-danger/25">
           <AlertCircle size={14} class="text-danger mt-0.5 flex-shrink-0" />
           <div class="min-w-0">
-            <p class="text-xs font-semibold mb-0.5 text-danger">Export failed</p>
+            <p class="text-xs font-semibold mb-0.5 text-danger">{m.exportmodal_index_export_failed()}</p>
             <p class="text-xs break-words leading-relaxed text-muted-foreground">{errorTitle()}</p>
             {#if errorCauses().length > 0}
               <ul class="mt-1.5 space-y-0.5 list-disc list-inside text-xs text-muted-foreground">
@@ -428,27 +491,27 @@
   <!-- ── Footer ── -->
   <ModalFooter>
     {#if phase === 'form'}
-      <Button variant="ghost" onclick={onClose}>Cancel</Button>
+      <Button variant="ghost" onclick={onClose}>{m.exportmodal_index_cancel()}</Button>
       <Button variant="primary" disabled={!version.trim() || !outputPath} onclick={handleGenerateChangelog}>
         Generate Changelog →
       </Button>
     {/if}
 
     {#if phase === 'generating'}
-      <span class="px-4 py-2 text-sm text-muted-foreground">Generating…</span>
+      <span class="px-4 py-2 text-sm text-muted-foreground">{m.exportmodal_index_generating()}</span>
     {/if}
 
     {#if phase === 'changelog'}
       <Button variant="ghost" onclick={handleBack}>← Back</Button>
-      <Button variant="primary" icon={Package} onclick={handleExport}>Export</Button>
+      <Button variant="primary" icon={Package} onclick={handleExport}>{m.exportmodal_index_export()}</Button>
     {/if}
 
     {#if phase === 'exporting'}
-      <span class="px-4 py-2 text-sm text-muted-foreground">Exporting…</span>
+      <span class="px-4 py-2 text-sm text-muted-foreground">{m.exportmodal_index_exporting()}</span>
     {/if}
 
     {#if phase === 'success'}
-      <Button variant="ghost" icon={FolderOpen} onclick={handleOpenFolder}>Open Folder</Button>
+      <Button variant="ghost" icon={FolderOpen} onclick={handleOpenFolder}>{m.exportmodal_index_open_folder()}</Button>
       <button
         onclick={onSuccess}
         class="px-4 py-2 rounded-lg text-sm font-medium transition-colors text-success hover:bg-success/10"
@@ -458,8 +521,8 @@
     {/if}
 
     {#if phase === 'error'}
-      <Button variant="ghost" onclick={onClose}>Close</Button>
-      <Button variant="primary" icon={Package} onclick={handleRetry}>Retry</Button>
+      <Button variant="ghost" onclick={onClose}>{m.exportmodal_index_close()}</Button>
+      <Button variant="primary" icon={Package} onclick={handleRetry}>{m.exportmodal_index_retry()}</Button>
     {/if}
   </ModalFooter>
 </Modal>

@@ -1,5 +1,6 @@
 <!-- Right-hand sidebar — modpack info, team sync actions, export, bugs. -->
 <script lang="ts">
+  import { m } from '@shared/i18n/paraglide/messages.js';
   import GitBranch from '@lucide/svelte/icons/git-branch';
   import Download from '@lucide/svelte/icons/download';
   import Upload from '@lucide/svelte/icons/upload';
@@ -70,7 +71,7 @@
 >
   <!-- Modpack Info -->
   <Card class="p-3">
-    <h3 class="text-foreground font-semibold text-xs uppercase tracking-wide mb-2">Modpack Info</h3>
+    <h3 class="text-foreground font-semibold text-xs uppercase tracking-wide mb-2">{m.sidebar_index_modpack_info()}</h3>
     <div class="flex flex-col gap-2">
       {#if config}
         {@render row('Pack', config.pack_name)}
@@ -78,20 +79,20 @@
         {@render row('Modrinth release', modrinthRelease ? `v${modrinthRelease}` : 'N/A')}
         {@render row('Minecraft', config.minecraft_version)}
         <div>
-          <span class="text-muted text-xs block mb-1.5">Mode</span>
+          <span class="text-muted text-xs block mb-1.5">{m.sidebar_index_mode()}</span>
           <ModeToggle mode={profileMode} onChange={onModeChange} />
         </div>
         <div class="h-px bg-line/6 my-0.5"></div>
         {@render row('Last export', lastExportTime ? timeAgo(lastExportTime) : 'Never')}
       {:else}
-        <p class="text-muted text-xs">No config loaded</p>
+        <p class="text-muted text-xs">{m.sidebar_index_no_config_loaded()}</p>
       {/if}
     </div>
   </Card>
 
   <!-- Team Sync -->
   <Card class="p-3">
-    <h3 class="text-foreground font-semibold text-xs uppercase tracking-wide mb-2">Team Sync</h3>
+    <h3 class="text-foreground font-semibold text-xs uppercase tracking-wide mb-2">{m.sidebar_index_team_sync()}</h3>
     <div class="flex flex-col gap-1.5 mb-3">
       {#if syncStatus.branch}
         <div class="flex items-center gap-1.5 min-w-0">
@@ -150,9 +151,9 @@
 
   <!-- Bugs -->
   <Card class="p-3">
-    <h3 class="text-foreground font-semibold text-xs uppercase tracking-wide mb-2">Bugs</h3>
+    <h3 class="text-foreground font-semibold text-xs uppercase tracking-wide mb-2">{m.sidebar_index_bugs()}</h3>
     {#if issues.length === 0}
-      <p class="text-muted text-xs">No open issues</p>
+      <p class="text-muted text-xs">{m.sidebar_index_no_open_issues()}</p>
     {:else}
       <div class="flex flex-col gap-1">
         {#each issues as issue (issue.number)}

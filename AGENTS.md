@@ -1,5 +1,13 @@
 # AGENTS.md — ORB Modpack Exporter
 
+## Hard rules (i18n) — READ FIRST
+
+- Every user-visible text in the app UI MUST be a Paraglide message: add the key to `messages/en.json` AND to every other file in `messages/`, render it with `m.<key>()`, never hard-code strings in components, attributes, toasts, dialogs, native menus or error mappings.
+- `bun run i18n:compile` must run before typecheck, lint, test and build (it is wired into those scripts).
+- `bun run i18n:lint` and `bun run i18n:check` are part of the gate and CI; a change that adds UI text without messages is not done.
+- Hand-written i18n glue must stay within `CUSTOM_I18N_CODE_BUDGET` (150 lines); verify with the glue-budget script.
+- Exempt directories (dev-only Logs page, Sandbox panel, discord/git/changelog/.mrpack generators, logging) are declared once in `scripts/i18n/lint.ts`.
+
 ## Project purpose
 Desktop tool for Minecraft modpack developers (Origin Realms Beyond) to sync mods/overrides, push to a Git "versions" repo, export `.mrpack` files, and notify Discord. Electron + Svelte 5 + TypeScript + Bun.
 

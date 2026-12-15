@@ -18,6 +18,7 @@ export interface StoreSchema {
   autoSyncOnLaunch: boolean;
   minecraftVersion: string;
   fabricLoaderVersion: string;
+  locale: string;
 }
 
 const isSandbox = typeof __SANDBOX__ !== 'undefined' && __SANDBOX__;
@@ -43,5 +44,6 @@ export const store = new Store<StoreSchema>({
     autoSyncOnLaunch: false,
     minecraftVersion: '1.21.1',
     fabricLoaderVersion: '0.16.9',
+    locale: 'en',
   },
 });

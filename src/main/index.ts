@@ -8,6 +8,7 @@ import yaml from 'js-yaml';
 import { autoUpdater } from 'electron-updater';
 
 import { store, StoreSchema } from './store';
+import { setMainLocale, getMainLocale } from './i18n';
 const isSandbox = __SANDBOX__;
 import { IsomorphicGitProvider } from './git';
 import { buildExport, hashFile, migrateManifestEntries, toErrorPayload, validateMrpackIndex, validateZipEntryNames, hasErrors } from './export';
@@ -560,16 +561,17 @@ function findModsDir(instanceDir: string, candidates: string[]): string | null {
 }
 
 /** Scans one launcher's instances/profiles directory (single readdir, no recursion). */
-function scanInstancesDir(instancesDir: string, def: LauncherDef): LauncherProfileEntry[] {
+async function scanInstancesDir(instancesDir: string, def: LauncherDef): Promise<LauncherProfileEntry[]> {
   let entries: string[];
-  try { entries = fs.readdirSync(instancesDir); } catch { return []; }
+  try { entries = await fs.promises.readdir(instancesDir); } catch { return []; }
 
   const results: LauncherProfileEntry[] = [];
   for (const entry of entries) {
     if (shouldSkipDir(entry)) continue;
     const instanceDir = path.join(instancesDir, entry);
     try {
-      if (!fs.statSync(instanceDir).isDirectory()) continue;
+      const st = await fs.promises.stat(instanceDir);
+      if (!st.isDirectory()) continue;
     } catch { continue; }
 
     const modsDir = findModsDir(instanceDir, def.modsRelativePaths);
@@ -653,9 +655,9 @@ async function findPortableLauncherBases(): Promise<Map<string, string[]>> {
     return LAUNCHER_DEFS.find(def => def.portablePrefixes.some(p => lower.startsWith(p))) ?? null;
   }
 
-  function scanDir(dir: string, depth: number): void {
+  async function scanDir(dir: string, depth: number): Promise<void> {
     let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
 
     for (const entry of entries) {
       if (!entry.isDirectory() || shouldSkipDir(entry.name)) continue;
@@ -663,8 +665,10 @@ async function findPortableLauncherBases(): Promise<Map<string, string[]>> {
 
       const def = matchLauncher(entry.name);
       if (def) {
-        const hasInstances = fs.existsSync(path.join(fullPath, 'instances'));
-        const hasProfiles = fs.existsSync(path.join(fullPath, 'profiles'));
+        let hasInstances = false;
+        let hasProfiles = false;
+        try { await fs.promises.access(path.join(fullPath, 'instances')); hasInstances = true; } catch {}
+        try { await fs.promises.access(path.join(fullPath, 'profiles')); hasProfiles = true; } catch {}
         if (hasInstances || hasProfiles) {
           const base = def.id === 'curseforge' ? path.join(fullPath, 'minecraft', 'Instances') : fullPath;
           const list = found.get(def.id) ?? [];
@@ -674,11 +678,11 @@ async function findPortableLauncherBases(): Promise<Map<string, string[]>> {
         continue; // don't recurse into a matched launcher folder
       }
 
-      if (depth < 3) scanDir(fullPath, depth + 1);
+      if (depth < 3) await scanDir(fullPath, depth + 1);
     }
   }
 
-  for (const drive of drives) scanDir(drive, 0);
+  for (const drive of drives) await scanDir(drive, 0);
   return found;
 }
 
@@ -690,17 +694,19 @@ async function findPortableLauncherBases(): Promise<Map<string, string[]>> {
 async function scanAllLauncherProfiles(): Promise<LauncherProfileGroup[]> {
   const portableBases = await findPortableLauncherBases();
 
-  const groups: LauncherProfileGroup[] = LAUNCHER_DEFS.map(def => {
+  const groups: LauncherProfileGroup[] = [];
+  for (const def of LAUNCHER_DEFS) {
     const bases = [...getKnownBaseDirs(def), ...(portableBases.get(def.id) ?? [])];
     const profiles: LauncherProfileEntry[] = [];
     const seenPaths = new Set<string>();
 
     for (const base of bases) {
+      await new Promise<void>(resolve => setImmediate(resolve));
       if (!base || !fs.existsSync(base)) continue;
       const instancesDir = def.instancesSubdir ? path.join(base, def.instancesSubdir) : base;
       if (!fs.existsSync(instancesDir)) continue;
 
-      for (const profile of scanInstancesDir(instancesDir, def)) {
+      for (const profile of await scanInstancesDir(instancesDir, def)) {
         if (seenPaths.has(profile.path)) continue;
         seenPaths.add(profile.path);
         profiles.push(profile);
@@ -708,8 +714,8 @@ async function scanAllLauncherProfiles(): Promise<LauncherProfileGroup[]> {
     }
 
     profiles.sort((a, b) => a.name.localeCompare(b.name));
-    return { launcher: def.displayName, launcherIcon: def.id, profiles };
-  });
+    groups.push({ launcher: def.displayName, launcherIcon: def.id, profiles });
+  }
 
   return groups.filter(g => g.profiles.length > 0);
 }
@@ -822,6 +828,7 @@ function createWindow() {
       preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
+      additionalArguments: [`--orb-locale=${getMainLocale()}`],
     },
     show: false,
   });
@@ -1408,6 +1415,7 @@ function registerIpc() {
   ipcMain.handle('settings:get', (_e, key: keyof StoreSchema) => store.get(key) || null);
   ipcMain.handle('settings:set', (_e, key: keyof StoreSchema, val: string) => store.set(key, val));
   ipcMain.handle('settings:get-all', () => store.store);
+  ipcMain.handle('i18n:set-locale', (_e, code: string) => { setMainLocale(code); return true; });
   ipcMain.handle('settings:test-webhook', async (_e, { url }: { url: string }) => {
     if (!url) return { success: false, error: 'No webhook URL provided' };
     const embed = {
@@ -3335,13 +3343,19 @@ function registerIpc() {
     return r.canceled ? null : r.filePath ?? null;
   });
 
-  ipcMain.handle('export:generate-changelog', async (_e, { version }: { version: string }) => {
+  ipcMain.handle('export:generate-changelog', async (_e, { version, isLite = false }: { version: string; isLite?: boolean }) => {
     const versionsDir = getVersionsRepoDir();
     const root = store.get('modpackRoot');
     const token = getToken();
     const sendP = (stage: string, message: string, percent: number) =>
       mainWindow?.webContents.send('export:progress', { stage, message, percent });
     const today = new Date().toISOString().split('T')[0];
+
+    // Lite changelogs compare against the OR Beyond Lite Modrinth project.
+    let config: any = null;
+    try {
+      config = yaml.load(fs.readFileSync(getConfigPath(), 'utf-8'));
+    } catch {}
 
     // ── Step 1: Auto-push local mod changes before generating changelog ───────
     //
@@ -3477,7 +3491,7 @@ function registerIpc() {
     // modrinth.index.json, and uses that as the "previous" manifest for the diff.
     // Falls back to the most recent local snapshot if the API or download fails.
 
-    const projectId = store.get('modrinthProjectId') || 'O5wGsyGR';
+    const projectId = isLite ? (config?.lite_modrinth_id ?? '') : (store.get('modrinthProjectId') || 'O5wGsyGR');
     let prevFiles: any[] = [];
     let publishedVersion = '';
     let usingFallback = false;
@@ -3725,6 +3739,7 @@ function registerIpc() {
     outputPath,
     version,
     changelog,
+    isLite = false,
     overwriteSnapshot = false,
     includeFancyMenu = true,
     includeDefaultOptions = true,
@@ -3732,6 +3747,7 @@ function registerIpc() {
     outputPath: string;
     version: string;
     changelog?: string;
+    isLite?: boolean;
     overwriteSnapshot?: boolean;
     includeFancyMenu?: boolean;
     includeDefaultOptions?: boolean;
@@ -3741,6 +3757,13 @@ function registerIpc() {
     const root = profileMode === 'prod'
       ? productionWorkspacePath(app.getPath('userData'))
       : store.get('modpackRoot');
+
+    // Lite exports target the OR Beyond Lite Modrinth project (lite_modrinth_id),
+    // not the main project.
+    let config: any = null;
+    try {
+      config = yaml.load(fs.readFileSync(getConfigPath(), 'utf-8'));
+    } catch {}
     const sendP = (stage: string, message: string, percent: number) =>
       mainWindow?.webContents.send('export:progress', { stage, message, percent });
 
@@ -3944,7 +3967,7 @@ function registerIpc() {
       if (profileMode === 'prod') {
         sendP('publishing', 'Publishing to Modrinth…', 92);
         const publish = await publishVersion(store.get('modrinthToken'), {
-          projectId: store.get('modrinthProjectId') || 'O5wGsyGR',
+          projectId: isLite ? (config?.lite_modrinth_id ?? '') : (store.get('modrinthProjectId') || 'O5wGsyGR'),
           versionNumber: version,
           name: manifest.name || `ORB ${version}`,
           changelog: changelog ?? '',

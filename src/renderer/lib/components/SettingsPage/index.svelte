@@ -2,6 +2,7 @@
   Settings page — exporter + modpack configuration, theme picker, defaults import.
 -->
 <script lang="ts">
+  import { m } from '@shared/i18n/paraglide/messages.js';
   import Send from '@lucide/svelte/icons/send';
   import Loader2 from '@lucide/svelte/icons/loader-2';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
@@ -25,7 +26,6 @@
   import Toggle from '../base/Toggle.svelte';
   import ConfirmDialog from '../ConfirmDialog.svelte';
   import { toast } from '../../state/toast.svelte';
-  import { i18n, locales } from '../../i18n/index.svelte';
   import { ipc } from '../../ipc';
 
   interface Props {
@@ -51,6 +51,7 @@
   let isSaving = $state(false);
   let isTestingWebhook = $state(false);
   let hasChanges = $state(false);
+  let profileSelectorReady = $state(false);
   let readOnlyEnabled = $state(false);
   let autoSyncEnabled = $state(false);
   let defaultsState = $state<DefaultOptionsState | null>(null);
@@ -67,6 +68,16 @@
 
   $effect(() => {
     void refreshDefaults();
+  });
+
+  $effect(() => {
+    const cb = () => (profileSelectorReady = true);
+    if (typeof requestIdleCallback !== 'undefined') {
+      const id = requestIdleCallback(cb, { timeout: 200 });
+      return () => cancelIdleCallback(id);
+    }
+    const t = setTimeout(cb, 50);
+    return () => clearTimeout(t);
   });
 
   async function handleDefaultImport(fileType: DefaultFileType) {
@@ -236,7 +247,7 @@
   <div class="flex items-center justify-between px-6 py-4 border-b border-line/6 flex-shrink-0">
     <div class="flex items-center gap-3">
       <IconButton icon={ArrowLeft} label="Back to Home" onclick={onBack} />
-      <h2 class="text-foreground font-semibold text-base">Settings</h2>
+      <h2 class="text-foreground font-semibold text-base">{m.settingspage_index_settings()}</h2>
     </div>
     <Button variant="primary" loading={isSaving} onclick={handleSave}>
       {isSaving ? 'Saving…' : 'Save'}
@@ -301,7 +312,7 @@
           <Card class="p-4">
             {@render sectionTitle('Publishing', 'Credential the app uses to publish releases in Production mode.')}
             <div>
-              <label class={LABEL_CLASSES} for="settings-modrinth-token">Modrinth Token</label>
+              <label class={LABEL_CLASSES} for="settings-modrinth-token">{m.settingspage_index_modrinth_token()}</label>
               <Input
                 id="settings-modrinth-token"
                 type="password"
@@ -386,14 +397,18 @@
             <label class={LABEL_CLASSES} for="settings-modpack-root">
               Modpack Root Directory <span class="text-brand">*</span>
             </label>
-            <ProfileSelector selectedPath={modpackRoot} onSelected={handleProfileSelected} />
+            {#if profileSelectorReady}
+              <ProfileSelector selectedPath={modpackRoot} onSelected={handleProfileSelected} />
+            {:else}
+              <div class="h-24 rounded-lg bg-subtle border border-line/6 animate-pulse"></div>
+            {/if}
           </Card>
 
           <Card class="p-4 md:col-span-2">
             {@render sectionTitle('Modrinth Metadata', 'Project identity and game versions written into the manifest and sent to Modrinth.')}
             <div class="flex flex-col gap-4">
               <div>
-                <label class={LABEL_CLASSES} for="settings-modrinth-project-id">Modrinth Project ID</label>
+                <label class={LABEL_CLASSES} for="settings-modrinth-project-id">{m.settingspage_index_modrinth_project_id()}</label>
                 <Input
                   id="settings-modrinth-project-id"
                   bind:value={modrinthProjectId}
@@ -404,7 +419,7 @@
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label class={LABEL_CLASSES} for="settings-minecraft-version">Minecraft version</label>
+                  <label class={LABEL_CLASSES} for="settings-minecraft-version">{m.settingspage_index_minecraft_version()}</label>
                   <Input
                     id="settings-minecraft-version"
                     bind:value={minecraftVersion}
@@ -414,7 +429,7 @@
                   />
                 </div>
                 <div>
-                  <label class={LABEL_CLASSES} for="settings-fabric-loader-version">Fabric Loader version</label>
+                  <label class={LABEL_CLASSES} for="settings-fabric-loader-version">{m.settingspage_index_fabric_loader_version()}</label>
                   <Input
                     id="settings-fabric-loader-version"
                     bind:value={fabricLoaderVersion}

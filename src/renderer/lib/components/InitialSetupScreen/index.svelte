@@ -5,6 +5,7 @@
   staring at a blank dashboard with no mods.
 -->
 <script lang="ts">
+  import { m } from '@shared/i18n/paraglide/messages.js';
   import Download from '@lucide/svelte/icons/download';
   import AlertTriangle from '@lucide/svelte/icons/triangle-alert';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
@@ -57,7 +58,7 @@
       <div class="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-danger/10">
         <AlertTriangle size={22} class="text-danger" />
       </div>
-      <h2 class="text-foreground font-semibold text-[17px] mb-1.5">Setup couldn’t finish</h2>
+      <h2 class="text-foreground font-semibold text-[17px] mb-1.5">{m.initialsetupscreen_index_setup_couldn_t_finish()}</h2>
       <p class="text-muted text-sm leading-relaxed mb-1">
         We couldn’t download the modpack. Your files were not changed — you can safely retry.
       </p>
@@ -66,7 +67,7 @@
           {error}
         </p>
       {/if}
-      <Button variant="primary" icon={RotateCw} class="mt-2" onclick={onRetry}>Retry setup</Button>
+      <Button variant="primary" icon={RotateCw} class="mt-2" onclick={onRetry}>{m.initialsetupscreen_index_retry_setup()}</Button>
     </div>
   </div>
 {:else}

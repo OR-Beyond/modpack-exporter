@@ -68,6 +68,10 @@ export const ipc = {
       window.electron.settings.setAutoSyncOnLaunch(enabled),
   },
 
+  i18n: {
+    setLocale: (code: string): Promise<boolean> => window.electron.i18n.setLocale(code),
+  },
+
   config: {
     read: (): Promise<{ success: boolean; data?: AppConfig; error?: string }> =>
       window.electron.config.read(),
@@ -118,6 +122,7 @@ export const ipc = {
     mrpack: (o: {
       outputPath: string;
       version: string;
+      isLite?: boolean;
       changelog?: string;
       overwriteSnapshot?: boolean;
       includeFancyMenu?: boolean;
@@ -130,7 +135,7 @@ export const ipc = {
       window.electron.export.latestModrinthVersion(projectId),
     manifestVersion: (): Promise<{ success: boolean; versionId: number | null; error?: string }> =>
       window.electron.export.manifestVersion(),
-    generateChangelog: (o: { version: string }): Promise<ChangelogResult> =>
+    generateChangelog: (o: { version: string; isLite?: boolean }): Promise<ChangelogResult> =>
       window.electron.export.generateChangelog(o),
     onProgress: (handler: ProgressHandler): (() => void) =>
       subscribe(window.electron.export.onProgress, window.electron.export.offProgress, handler),

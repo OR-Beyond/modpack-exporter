@@ -331,6 +331,7 @@ declare global {
   interface Window {
     electron: {
       platform: string;
+      initialLocale: string;
       isSandbox: boolean;
       sandbox: null | {
         getViolations: () => Promise<{ kind: string; detail: string; at: string }[]>;
@@ -353,6 +354,9 @@ declare global {
         setReadOnly: (enabled: boolean) => Promise<void>;
         getAutoSyncOnLaunch: () => Promise<boolean>;
         setAutoSyncOnLaunch: (enabled: boolean) => Promise<void>;
+      };
+      i18n: {
+        setLocale: (code: string) => Promise<boolean>;
       };
       config: {
         read: () => Promise<{ success: boolean; data?: AppConfig; error?: string }>;

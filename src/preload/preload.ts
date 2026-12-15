@@ -7,8 +7,12 @@ export interface DeviceCodeInfo {
   expires_in: number;
 }
 
+const initialLocaleArg = process.argv.find(a => a.startsWith('--orb-locale='));
+const initialLocale = initialLocaleArg ? initialLocaleArg.split('=')[1] : 'en';
+
 const api = {
   platform: process.platform,
+  initialLocale,
   isSandbox: __SANDBOX__,
   sandbox: __SANDBOX__
     ? {
@@ -51,6 +55,9 @@ const api = {
     setReadOnly: (enabled: boolean) => ipcRenderer.invoke('settings:set-read-only', { enabled }),
     getAutoSyncOnLaunch: () => ipcRenderer.invoke('settings:get-auto-sync'),
     setAutoSyncOnLaunch: (enabled: boolean) => ipcRenderer.invoke('settings:set-auto-sync', { enabled }),
+  },
+  i18n: {
+    setLocale: (code: string) => ipcRenderer.invoke('i18n:set-locale', code),
   },
   config: {
     read: () => ipcRenderer.invoke('config:read'),
