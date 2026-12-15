@@ -47,6 +47,18 @@
   let version = $state('');
   let versionNote = $state<string | null>(null);
   let outputPath = $state<string | null>(null);
+  let isLite = $state(false);
+
+  const mainBtnClass = $derived(
+    `flex-1 rounded-lg py-2 text-xs font-medium transition-colors ${
+      isLite ? 'bg-subtle text-muted-foreground' : 'bg-primary text-on-accent'
+    }`,
+  );
+  const liteBtnClass = $derived(
+    `flex-1 rounded-lg py-2 text-xs font-medium transition-colors ${
+      isLite ? 'bg-primary text-on-accent' : 'bg-subtle text-muted-foreground'
+    }`,
+  );
   let phase = $state<Phase>('form');
   let progress = $state<ProgressState>({ stage: '', message: '', percent: 0 });
   let error = $state<string | null>(null);
@@ -63,7 +75,9 @@
   // On mount: try Modrinth API first, fall back to local manifest
   $effect(() => {
     void (async () => {
-      const projectId = (await ipc.settings.get('modrinthProjectId').catch(() => null)) || 'O5wGsyGR';
+      const projectId = isLite
+        ? (config.lite_modrinth_id || '')
+        : ((await ipc.settings.get('modrinthProjectId').catch(() => null)) || 'O5wGsyGR');
 
       const mr = await ipc.export
         .latestModrinthVersion(projectId)
@@ -86,7 +100,7 @@
     })();
   });
 
-  const packName = $derived(config.pack_name);
+  const packName = $derived(isLite ? config.lite_pack_name : config.pack_name);
   const defaultFilename = $derived(`${packName} ${version.trim() || '0.0.0'}.mrpack`);
   const isLocked = $derived(phase === 'generating' || phase === 'exporting');
 
@@ -115,7 +129,7 @@
     });
 
     try {
-      const r = await ipc.export.generateChangelog({ version: version.trim() });
+      const r = await ipc.export.generateChangelog({ version: version.trim(), isLite });
       if (r.success) {
         changelogResult = r;
         changelogText = r.markdown;
@@ -194,6 +208,7 @@
       const r = await ipc.export.mrpack({
         outputPath,
         version: version.trim(),
+        isLite,
         changelog: changelogText,
         overwriteSnapshot,
         includeFancyMenu,
@@ -250,6 +265,26 @@
     <!-- ── form phase ── -->
     {#if phase === 'form'}
       <div class="p-5 flex flex-col gap-4">
+        <div class="flex flex-col gap-2.5 rounded-lg px-3 py-2.5 bg-subtle border border-line/6">
+          <p class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            {m.exportmodal_index_modpack()}
+          </p>
+          <div class="flex gap-1">
+            <button
+              class={mainBtnClass}
+              onclick={() => (isLite = false)}
+            >
+              {config.pack_name}
+            </button>
+            <button
+              class={liteBtnClass}
+              onclick={() => (isLite = true)}
+            >
+              {config.lite_pack_name}
+            </button>
+          </div>
+        </div>
+
         <div>
           <label class={LABEL_CLASSES} for="export-version">{m.exportmodal_index_version()}</label>
           <Input

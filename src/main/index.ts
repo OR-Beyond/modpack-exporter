@@ -3343,13 +3343,19 @@ function registerIpc() {
     return r.canceled ? null : r.filePath ?? null;
   });
 
-  ipcMain.handle('export:generate-changelog', async (_e, { version }: { version: string }) => {
+  ipcMain.handle('export:generate-changelog', async (_e, { version, isLite = false }: { version: string; isLite?: boolean }) => {
     const versionsDir = getVersionsRepoDir();
     const root = store.get('modpackRoot');
     const token = getToken();
     const sendP = (stage: string, message: string, percent: number) =>
       mainWindow?.webContents.send('export:progress', { stage, message, percent });
     const today = new Date().toISOString().split('T')[0];
+
+    // Lite changelogs compare against the OR Beyond Lite Modrinth project.
+    let config: any = null;
+    try {
+      config = yaml.load(fs.readFileSync(getConfigPath(), 'utf-8'));
+    } catch {}
 
     // ── Step 1: Auto-push local mod changes before generating changelog ───────
     //
@@ -3485,7 +3491,7 @@ function registerIpc() {
     // modrinth.index.json, and uses that as the "previous" manifest for the diff.
     // Falls back to the most recent local snapshot if the API or download fails.
 
-    const projectId = store.get('modrinthProjectId') || 'O5wGsyGR';
+    const projectId = isLite ? (config?.lite_modrinth_id ?? '') : (store.get('modrinthProjectId') || 'O5wGsyGR');
     let prevFiles: any[] = [];
     let publishedVersion = '';
     let usingFallback = false;
@@ -3733,6 +3739,7 @@ function registerIpc() {
     outputPath,
     version,
     changelog,
+    isLite = false,
     overwriteSnapshot = false,
     includeFancyMenu = true,
     includeDefaultOptions = true,
@@ -3740,6 +3747,7 @@ function registerIpc() {
     outputPath: string;
     version: string;
     changelog?: string;
+    isLite?: boolean;
     overwriteSnapshot?: boolean;
     includeFancyMenu?: boolean;
     includeDefaultOptions?: boolean;
@@ -3749,6 +3757,13 @@ function registerIpc() {
     const root = profileMode === 'prod'
       ? productionWorkspacePath(app.getPath('userData'))
       : store.get('modpackRoot');
+
+    // Lite exports target the OR Beyond Lite Modrinth project (lite_modrinth_id),
+    // not the main project.
+    let config: any = null;
+    try {
+      config = yaml.load(fs.readFileSync(getConfigPath(), 'utf-8'));
+    } catch {}
     const sendP = (stage: string, message: string, percent: number) =>
       mainWindow?.webContents.send('export:progress', { stage, message, percent });
 
@@ -3952,7 +3967,7 @@ function registerIpc() {
       if (profileMode === 'prod') {
         sendP('publishing', 'Publishing to Modrinth…', 92);
         const publish = await publishVersion(store.get('modrinthToken'), {
-          projectId: store.get('modrinthProjectId') || 'O5wGsyGR',
+          projectId: isLite ? (config?.lite_modrinth_id ?? '') : (store.get('modrinthProjectId') || 'O5wGsyGR'),
           versionNumber: version,
           name: manifest.name || `ORB ${version}`,
           changelog: changelog ?? '',
