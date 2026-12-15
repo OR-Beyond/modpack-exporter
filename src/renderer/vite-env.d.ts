@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+/// <reference types="svelte" />
 
 declare module '*.png' {
   const src: string;
@@ -29,3 +30,6 @@ declare module '*.icns' {
   const src: string;
   export default src;
 }
+
+declare const __SANDBOX__: boolean;
+declare const __DEV__: boolean;

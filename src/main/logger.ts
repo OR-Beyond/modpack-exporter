@@ -9,9 +9,9 @@
  */
 import { BrowserWindow, ipcMain } from 'electron';
 
-export type MainLogLevel = 'log' | 'info' | 'warn' | 'error';
+type MainLogLevel = 'log' | 'info' | 'warn' | 'error';
 
-export interface MainLogEntry {
+interface MainLogEntry {
   id: number;
   timestamp: string;
   level: MainLogLevel;
@@ -20,10 +20,11 @@ export interface MainLogEntry {
 }
 
 const MAX_LOGS = 2000;
-const ENTRY_CHANNEL = 'logs:entry';
+const ENTRY_CHANNEL = __DEV__ ? 'logs:entry' : '';
 
 let nextId = 0;
 let installed = false;
+let streamingEnabled = false;
 const entries: MainLogEntry[] = [];
 let originalFns: Record<string, (...args: unknown[]) => void> = {};
 
@@ -37,6 +38,8 @@ function stringify(value: unknown): string {
 }
 
 function broadcast(entry: MainLogEntry): void {
+  if (!__DEV__) return;
+  if (!streamingEnabled) return;
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) {
       win.webContents.send(ENTRY_CHANNEL, entry);
@@ -80,18 +83,19 @@ export function initMainLogger(): void {
 }
 
 /** Snapshot of the main-process log buffer. */
-export function getMainLogs(): MainLogEntry[] {
+function getMainLogs(): MainLogEntry[] {
   return [...entries];
 }
 
 /** Clear the main-process log buffer (renderer mirrors this via logs:clear). */
-export function clearMainLogs(): void {
+function clearMainLogs(): void {
   entries.length = 0;
   nextId = 0;
 }
 
 /** Register the logs:* IPC surface. Call once during startup. */
 export function registerLogIpc(): void {
+  streamingEnabled = true;
   ipcMain.handle('logs:get', () => ({ success: true, data: getMainLogs() }));
   ipcMain.handle('logs:clear', () => {
     clearMainLogs();

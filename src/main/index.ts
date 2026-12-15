@@ -8,8 +8,10 @@ import yaml from 'js-yaml';
 import { autoUpdater } from 'electron-updater';
 
 import { store, StoreSchema } from './store';
+import { setMainLocale, getMainLocale } from './i18n';
+const isSandbox = __SANDBOX__;
 import { IsomorphicGitProvider } from './git';
-import { buildExport } from './export';
+import { buildExport, hashFile, migrateManifestEntries, toErrorPayload, validateMrpackIndex, validateZipEntryNames, hasErrors } from './export';
 import { publishVersion } from './export/modrinth';
 import {
   startDeviceAuth,
@@ -28,12 +30,50 @@ import {
   type ProfileMode,
 } from './profile';
 import { initMainLogger, registerLogIpc } from './logger';
+import { SANDBOX_ROOT } from './store';
+
+// Redirect every userData-backed path into the sandbox root before any code reads
+// app.getPath('userData') (versions repo, caches, error.log). Without this the sandbox
+// would write into the real profile directory.
+if (isSandbox) {
+  fs.mkdirSync(SANDBOX_ROOT, { recursive: true });
+  app.setPath('userData', SANDBOX_ROOT);
+}
 
 // Must precede any console.* call so every main-process log reaches LogsPage.
 initMainLogger();
-registerLogIpc();
 
 const gitProvider = new IsomorphicGitProvider();
+
+
+// ── Per-repo sync mutex (serializes pull/push per versions repo) ──────────────
+const syncLockChains = new Map<string, Promise<void>>();
+
+async function withSyncLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const release = await acquireSyncLock(key);
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+async function acquireSyncLock(key: string): Promise<() => void> {
+  const prev = syncLockChains.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>(r => { release = r; });
+  syncLockChains.set(key, prev.then(() => next));
+  await prev;
+  return () => { release(); };
+}
+
+function validateProfileIdentity(selectedRoot: string, requestedRoot: string): { ok: boolean; error?: string } {
+  if (!requestedRoot) return { ok: false, error: 'No modpack root configured' };
+  if (requestedRoot !== selectedRoot) {
+    return { ok: false, error: 'Profile identity mismatch — aborting sync to prevent cross-profile contamination.' };
+  }
+  return { ok: true };
+}
 
 function makeGitAuth() {
   const token = getToken();
@@ -68,7 +108,13 @@ autoUpdater.autoInstallOnAppQuit = true;
 let updaterConfigured = false;
 let updateDownloaded = false;
 
+function isPortableBuild(): boolean {
+  // electron-builder's portable target sets this env var at runtime.
+  return !!process.env.PORTABLE_EXECUTABLE_FILE;
+}
+
 function configureAutoUpdater(): void {
+  if (isPortableBuild()) return;
   if (updaterConfigured) return;
   updaterConfigured = true;
 
@@ -93,7 +139,7 @@ function configureAutoUpdater(): void {
 }
 
 async function checkForUpdate(): Promise<UpdateCheckResult> {
-  if (!app.isPackaged) return { updateAvailable: false };
+  if (!app.isPackaged || isPortableBuild()) return { updateAvailable: false };
   configureAutoUpdater();
 
   try {
@@ -116,7 +162,7 @@ async function checkForUpdate(): Promise<UpdateCheckResult> {
 }
 
 async function installUpdate(_downloadUrl?: string): Promise<void> {
-  if (!app.isPackaged) return;
+  if (!app.isPackaged || isPortableBuild()) return;
   configureAutoUpdater();
 
   if (updateDownloaded) {
@@ -132,6 +178,7 @@ async function installUpdate(_downloadUrl?: string): Promise<void> {
  * confirmation, downloads and installs it. Never throws.
  */
 async function runLaunchUpdateCheck(): Promise<void> {
+  if (isPortableBuild()) return;
   const result = await checkForUpdate();
   if (!result.updateAvailable) return;
 
@@ -514,16 +561,17 @@ function findModsDir(instanceDir: string, candidates: string[]): string | null {
 }
 
 /** Scans one launcher's instances/profiles directory (single readdir, no recursion). */
-function scanInstancesDir(instancesDir: string, def: LauncherDef): LauncherProfileEntry[] {
+async function scanInstancesDir(instancesDir: string, def: LauncherDef): Promise<LauncherProfileEntry[]> {
   let entries: string[];
-  try { entries = fs.readdirSync(instancesDir); } catch { return []; }
+  try { entries = await fs.promises.readdir(instancesDir); } catch { return []; }
 
   const results: LauncherProfileEntry[] = [];
   for (const entry of entries) {
     if (shouldSkipDir(entry)) continue;
     const instanceDir = path.join(instancesDir, entry);
     try {
-      if (!fs.statSync(instanceDir).isDirectory()) continue;
+      const st = await fs.promises.stat(instanceDir);
+      if (!st.isDirectory()) continue;
     } catch { continue; }
 
     const modsDir = findModsDir(instanceDir, def.modsRelativePaths);
@@ -607,9 +655,9 @@ async function findPortableLauncherBases(): Promise<Map<string, string[]>> {
     return LAUNCHER_DEFS.find(def => def.portablePrefixes.some(p => lower.startsWith(p))) ?? null;
   }
 
-  function scanDir(dir: string, depth: number): void {
+  async function scanDir(dir: string, depth: number): Promise<void> {
     let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
 
     for (const entry of entries) {
       if (!entry.isDirectory() || shouldSkipDir(entry.name)) continue;
@@ -617,8 +665,10 @@ async function findPortableLauncherBases(): Promise<Map<string, string[]>> {
 
       const def = matchLauncher(entry.name);
       if (def) {
-        const hasInstances = fs.existsSync(path.join(fullPath, 'instances'));
-        const hasProfiles = fs.existsSync(path.join(fullPath, 'profiles'));
+        let hasInstances = false;
+        let hasProfiles = false;
+        try { await fs.promises.access(path.join(fullPath, 'instances')); hasInstances = true; } catch {}
+        try { await fs.promises.access(path.join(fullPath, 'profiles')); hasProfiles = true; } catch {}
         if (hasInstances || hasProfiles) {
           const base = def.id === 'curseforge' ? path.join(fullPath, 'minecraft', 'Instances') : fullPath;
           const list = found.get(def.id) ?? [];
@@ -628,11 +678,11 @@ async function findPortableLauncherBases(): Promise<Map<string, string[]>> {
         continue; // don't recurse into a matched launcher folder
       }
 
-      if (depth < 3) scanDir(fullPath, depth + 1);
+      if (depth < 3) await scanDir(fullPath, depth + 1);
     }
   }
 
-  for (const drive of drives) scanDir(drive, 0);
+  for (const drive of drives) await scanDir(drive, 0);
   return found;
 }
 
@@ -644,17 +694,19 @@ async function findPortableLauncherBases(): Promise<Map<string, string[]>> {
 async function scanAllLauncherProfiles(): Promise<LauncherProfileGroup[]> {
   const portableBases = await findPortableLauncherBases();
 
-  const groups: LauncherProfileGroup[] = LAUNCHER_DEFS.map(def => {
+  const groups: LauncherProfileGroup[] = [];
+  for (const def of LAUNCHER_DEFS) {
     const bases = [...getKnownBaseDirs(def), ...(portableBases.get(def.id) ?? [])];
     const profiles: LauncherProfileEntry[] = [];
     const seenPaths = new Set<string>();
 
     for (const base of bases) {
+      await new Promise<void>(resolve => setImmediate(resolve));
       if (!base || !fs.existsSync(base)) continue;
       const instancesDir = def.instancesSubdir ? path.join(base, def.instancesSubdir) : base;
       if (!fs.existsSync(instancesDir)) continue;
 
-      for (const profile of scanInstancesDir(instancesDir, def)) {
+      for (const profile of await scanInstancesDir(instancesDir, def)) {
         if (seenPaths.has(profile.path)) continue;
         seenPaths.add(profile.path);
         profiles.push(profile);
@@ -662,8 +714,8 @@ async function scanAllLauncherProfiles(): Promise<LauncherProfileGroup[]> {
     }
 
     profiles.sort((a, b) => a.name.localeCompare(b.name));
-    return { launcher: def.displayName, launcherIcon: def.id, profiles };
-  });
+    groups.push({ launcher: def.displayName, launcherIcon: def.id, profiles });
+  }
 
   return groups.filter(g => g.profiles.length > 0);
 }
@@ -757,7 +809,7 @@ function logError(context: string, err: unknown): void {
 }
 
 function createWindow() {
-  const preloadPath = path.join(__dirname, 'preload.js');
+  const preloadPath = path.join(__dirname, 'preload.cjs');
   const devServerUrl = getRendererDevServerUrl();
   const rendererWindowName = getRendererWindowName();
   console.log('[main] preload path:', preloadPath);
@@ -769,12 +821,14 @@ function createWindow() {
     minWidth: 980,
     minHeight: 620,
     backgroundColor: '#1E1E1E',
+    title: isSandbox ? 'ORB Modpack Exporter — SANDBOX' : 'ORB Modpack Exporter',
     frame: false,
     icon: getAppIconPath(),
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
+      additionalArguments: [`--orb-locale=${getMainLocale()}`],
     },
     show: false,
   });
@@ -854,15 +908,25 @@ function createWindow() {
   console.log('[main] window created, visible:', mainWindow.isVisible(), mainWindow.getBounds());
 }
 
-app.on('ready', () => {
+app.on('ready', async () => {
+  if (isSandbox) {
+    const sb = await import('./sandbox.js');
+    sb.installNetworkGuard();
+    sb.ensureSandboxRoot();
+    ipcMain.handle('sandbox:getViolations', () => sb.getGuardViolations());
+    ipcMain.handle('sandbox:reset', () => { sb.resetGuardViolations(); return { success: true }; });
+    ipcMain.handle('sandbox:root', () => sb.sandboxRoot());
+  }
   registerIpc();
   createWindow();
   runStartupScan();
   // Check for updates on launch (silent — only prompts if an update is found).
   // No-ops gracefully when the network is unavailable.
-  runLaunchUpdateCheck().catch(err =>
-    console.warn('[updater] launch check failed:', err)
-  );
+  if (!isPortableBuild()) {
+    runLaunchUpdateCheck().catch(err =>
+      console.warn('[updater] launch check failed:', err)
+    );
+  }
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
@@ -1044,6 +1108,8 @@ interface ModrinthLookupResult {
   downloadUrl?: string;
   fileSize?: number;
   filename: string;
+  sha1?: string;
+  sha512?: string;
 }
 
 function loadModrinthCache(versionsDir: string): Record<string, ModrinthLookupResult> {
@@ -1108,6 +1174,8 @@ async function lookupModrinthHash(
       downloadUrl: fileEntry?.url,
       fileSize: fileEntry?.size,
       filename,
+      sha1: fileEntry?.hashes?.sha1,
+      sha512: fileEntry?.hashes?.sha512 ?? sha512,
     };
     return cache[sha512];
   } catch {
@@ -1160,6 +1228,13 @@ function ensureGitignore(versionsDir: string): void {
 }
 
 async function ensureVersionsRepo(versionsDir: string, token: string | null): Promise<void> {
+  // Sandbox mode never talks to GitHub. Provision a self-contained local repo so the
+  // UI has a working Git working tree without clone/fetch/network access.
+  if (isSandbox) {
+    await ensureSandboxVersionsRepo(versionsDir);
+    return;
+  }
+
   // 1. Verify the token actually has access to the versions repo *before* attempting
   //    a clone. Once the token is embedded in the clone URL, an auth failure comes
   //    back as an opaque git error; a direct API check gives a much clearer signal.
@@ -1234,6 +1309,36 @@ async function ensureVersionsRepo(versionsDir: string, token: string | null): Pr
   }
 }
 
+async function ensureSandboxVersionsRepo(versionsDir: string): Promise<void> {
+  const gitDir = path.join(versionsDir, '.git');
+  if (fs.existsSync(gitDir) && fs.existsSync(path.join(versionsDir, 'modrinth.index.json'))) {
+    return;
+  }
+  fs.mkdirSync(versionsDir, { recursive: true });
+  if (!fs.existsSync(gitDir)) {
+    await gitProvider.init(versionsDir);
+  }
+  const manifestPath = path.join(versionsDir, 'modrinth.index.json');
+  if (!fs.existsSync(manifestPath)) {
+    const seed = {
+      formatVersion: 1,
+      game: 'minecraft',
+      versionId: 0,
+      name: 'Sandbox Modpack',
+      summary: 'Generated by ORB Modpack Exporter sandbox mode.',
+      files: [],
+      dependencies: { minecraft: '1.20.1' },
+    };
+    fs.writeFileSync(manifestPath, JSON.stringify(seed, null, 2), 'utf-8');
+  }
+  try {
+    await gitProvider.addAll(versionsDir);
+    await gitProvider.commit(versionsDir, 'chore(sandbox): seed versions repo', {
+      author: { name: 'Sandbox User', email: 'sandbox-user@users.noreply.github.com' },
+    });
+  } catch {}
+}
+
 async function ensureGitIdentity(versionsDir: string, githubUser: string): Promise<void> {
   try {
     const email = await gitProvider.getConfig(versionsDir, 'user.email');
@@ -1246,6 +1351,12 @@ async function ensureGitIdentity(versionsDir: string, githubUser: string): Promi
 // ─── IPC ──────────────────────────────────────────────────────────────────────
 
 function registerIpc() {
+  const devMode =
+    (process.env.ORB_DEV !== '0') &&
+    (__DEV__ || process.env.ORB_DEV === '1' || process.env.NODE_ENV === 'development');
+  if (devMode && !app.isPackaged) {
+    registerLogIpc();
+  }
   // App controls
   ipcMain.handle('app:minimize', () => mainWindow?.minimize());
   ipcMain.handle('app:maximize', () => { mainWindow?.isMaximized() ? mainWindow.unmaximize() : mainWindow?.maximize(); });
@@ -1304,6 +1415,7 @@ function registerIpc() {
   ipcMain.handle('settings:get', (_e, key: keyof StoreSchema) => store.get(key) || null);
   ipcMain.handle('settings:set', (_e, key: keyof StoreSchema, val: string) => store.set(key, val));
   ipcMain.handle('settings:get-all', () => store.store);
+  ipcMain.handle('i18n:set-locale', (_e, code: string) => { setMainLocale(code); return true; });
   ipcMain.handle('settings:test-webhook', async (_e, { url }: { url: string }) => {
     if (!url) return { success: false, error: 'No webhook URL provided' };
     const embed = {
@@ -1563,17 +1675,30 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('git:pull', async () => {
+  ipcMain.handle('git:pull', async (_e, identity?: { profileId?: string; profilePath?: string }) => {
     if (store.get('readOnlyMode')) {
       return { success: false, error: 'Cannot pull while read-only mode is enabled. Disable it in Settings first.' };
     }
 
-    const root = store.get('modpackRoot');
-    if (!root) return { success: false, error: 'No modpack root configured' };
+    // Identity guard: an explicitly supplied profile path must match the selected
+    // profile. Mismatch => abort, never touch the Git working tree.
+    const selectedRoot = store.get('modpackRoot');
+    const requestedRoot = identity?.profilePath ?? selectedRoot;
+    if (!requestedRoot) return { success: false, error: 'No modpack root configured' };
+    if (identity?.profilePath && identity.profilePath !== selectedRoot) {
+      console.error('[git:pull] profile identity mismatch: requested', identity.profilePath, '!= selected', selectedRoot);
+      return { success: false, error: 'Profile identity mismatch — aborting sync to prevent cross-profile contamination.' };
+    }
+    // Re-validate at execution time (guards against profile switch mid-flight).
+    if (store.get('modpackRoot') !== requestedRoot) {
+      return { success: false, error: 'Selected profile changed during sync — aborting.' };
+    }
 
     const versionsDir = getVersionsRepoDir();
-    const modsDir = path.join(root, 'mods');
-    const token = getToken();
+    return withSyncLock(versionsDir, async () => {
+      const root = requestedRoot;
+      const modsDir = path.join(root, 'mods');
+      const token = getToken();
 
     const sendProgress = (stage: string, msg: string, percent: number) => {
       mainWindow?.webContents.send('sync:progress', { stage, message: msg, percent });
@@ -2200,22 +2325,34 @@ function registerIpc() {
     } catch (e: any) {
       return { success: false, error: describeFileError(e, 'Could not pull the latest changes.') };
     }
+    });
   });
 
-  ipcMain.handle('git:push', async (_e, { message }: { message: string }) => {
+  ipcMain.handle('git:push', async (_e, { message, profile }: { message: string; profile?: { profileId?: string; profilePath?: string } }) => {
     if (store.get('readOnlyMode')) {
       return { success: false, error: 'Cannot push while read-only mode is enabled. Disable it in Settings first.' };
     }
 
-    const root = store.get('modpackRoot');
-    if (!root) return { success: false, error: 'No modpack root configured' };
+    const selectedRoot = store.get('modpackRoot');
+    const requestedRoot = profile?.profilePath ?? selectedRoot;
+    if (!requestedRoot) return { success: false, error: 'No modpack root configured' };
+    const v = validateProfileIdentity(selectedRoot, requestedRoot);
+    if (!v.ok) {
+      console.error('[git:push] profile identity mismatch: requested', requestedRoot, '!= selected', selectedRoot);
+      return { success: false, error: v.error! };
+    }
+    if (store.get('modpackRoot') !== requestedRoot) {
+      return { success: false, error: 'Selected profile changed during sync — aborting.' };
+    }
 
+    const root = requestedRoot;
     const modsDir = path.join(root, 'mods');
     if (!fs.existsSync(modsDir)) {
       return { success: false, error: `mods/ folder not found at: ${modsDir}` };
     }
 
     const versionsDir = getVersionsRepoDir();
+    const lockRelease = await acquireSyncLock(versionsDir);
     const token = getToken();
 
     const sendProgress = (stage: string, msg: string, percent: number) => {
@@ -2277,37 +2414,42 @@ function registerIpc() {
         sendProgress('modrinth', `Checking ${jar}…`, percent);
 
         const jarPath = path.join(modsDir, jar);
-        let sha512: string;
+        let localHashes: { sha1: string; sha512: string; size: number };
         try {
-          sha512 = computeSha512(jarPath);
+          localHashes = await hashFile(jarPath);
         } catch (hashErr: any) {
           console.error(`[push] hash failed for ${jar}:`, hashErr.message);
           modsUnresolved.push(jar);
           continue;
         }
 
-        const fileSize = fs.statSync(jarPath).size;
-        const info = await lookupModrinthHash(sha512, jar, cache);
+        const fileSize = localHashes.size;
+        const info = await lookupModrinthHash(localHashes.sha512, jar, cache);
 
         if (info.found && info.downloadUrl) {
+          // Verify API hashes against local bytes when present.
+          if (info.sha512 && info.sha512 !== localHashes.sha512) {
+            console.error(`[push] hash mismatch for ${jar}: local ${localHashes.sha512} vs API ${info.sha512}`);
+            modsUnresolved.push(jar);
+            continue;
+          }
+          if (info.sha1 && !/^[0-9a-f]{40}$/.test(info.sha1)) {
+            // ignore malformed
+          }
+          const sha1 = (info.sha1 && /^[0-9a-f]{40}$/.test(info.sha1)) ? info.sha1 : localHashes.sha1;
           // Modrinth mod — reference by download URL only
           newFiles.push({
-            path: `mods/${info.slug}.jar`,
-            hashes: { sha512 },
+            path: `mods/${info.slug ?? path.basename(jar, '.jar')}.jar`,
+            hashes: { sha1, sha512: localHashes.sha512 },
             downloads: [info.downloadUrl],
             fileSize: info.fileSize ?? fileSize,
+            env: { client: 'required', server: 'optional' },
           });
         } else {
-          // Non-Modrinth — bundle the actual .jar into overrides/mods/
+          // Non-Modrinth — bundle the actual .jar into overrides/mods/ only.
+          // Do NOT list it in files[] (no allowed HTTPS download); it ships via overrides.
           const destJar = path.join(overrideModsDir, jar);
           fs.copyFileSync(jarPath, destJar);
-          newFiles.push({
-            path: `mods/${jar}`,
-            hashes: { sha512 },
-            downloads: [],
-            fileSize,
-            source: 'local',
-          });
           modsUnresolved.push(jar);
         }
       }
@@ -2422,6 +2564,11 @@ function registerIpc() {
         hasChanges = matrix.some(r => r.head !== r.workdir);
       } catch {}
 
+      // Identity guard: abort before touching the remote if the selected profile changed.
+      if (store.get('modpackRoot') !== root) {
+        return { success: false, error: 'Selected profile changed during sync — aborting before push.' };
+      }
+
       await gitProvider.addAll(versionsDir);
 
       if (hasChanges) {
@@ -2458,213 +2605,111 @@ function registerIpc() {
         }
       } catch {}
 
-      // Fire-and-forget Discord notification — Modrinth-style mod cards (one embed per mod)
+      // Fire-and-forget Discord notification — Components V2
       void (async () => {
-        const DISCORD_WEBHOOK_URL = 'https://discord.com/api/webhooks/1514520850542624779/sJUPZiNvGGf6VkPQ7YY5qZCcF5u2pbWXBiz_3VvT_JtwEKiZdUfNrGPGxqAFsvIsc9kq';
-        const DISCORD_ROLE_PING = '<@&1514520168729022474>';
-
-        const webhookUrl = DISCORD_WEBHOOK_URL;
-        if (!webhookUrl) return; // configured webhook missing → skip silently
-
-        const MODRINTH_HEADERS = { 'User-Agent': 'ORB-Modpack-Exporter/1.0' };
-
-        // Section colors
-        const COLOR_HEADER = 5814783;
-        const COLOR_ADDED = 5763719;
-        const COLOR_UPDATED = 16705372;
-        const COLOR_REMOVED = 15548997;
-        const COLOR_FILES = 10197915;
-
-        // Parse a Modrinth CDN download URL:
-        //   https://cdn.modrinth.com/data/{projectId}/versions/{versionId}/{filename}
-        const parseCdn = (url: string): { projectId: string; version: string | null } | null => {
-          try {
-            const parts = url.split('/');
-            if (parts.length < 8 || parts[3] !== 'data' || parts[5] !== 'versions') return null;
-            const filename = parts[7] ?? '';
-            const m = filename.match(/(\d+\.\d+[\d.]*)/);
-            return { projectId: parts[4], version: m ? m[1] : (parts[6] || null) };
-          } catch { return null; }
-        };
-
-        // Resolve display info for a manifest entry via the Modrinth cache + CDN URL.
-        interface ModInfo {
-          slug: string;
-          name: string;
-          iconUrl: string | null;
-          projectId: string | null;
-          version: string | null;
-          isLocal: boolean;
-        }
-        const entryInfo = (entry: any): ModInfo => {
-          const slug = path.basename(entry.path as string, '.jar');
-          const sha: string = entry.hashes?.sha512 ?? '';
-          const cached = sha && cache[sha] ? cache[sha] : null;
-          const url: string = Array.isArray(entry.downloads) ? (entry.downloads[0] ?? '') : '';
-          const cdn = url ? parseCdn(url) : null;
-          const isLocal = entry.source === 'local' || !url;
-          return {
-            slug: cached?.slug || slug,
-            name: cached?.title || slug,
-            iconUrl: cached?.iconUrl || null,
-            projectId: cdn?.projectId ?? null,
-            version: cdn?.version ?? null,
-            isLocal,
-          };
-        };
-
-        // Fetch a mod's description from the Modrinth API (truncated to 350 chars).
-        // Local mods (no projectId) skip the call; failures yield an empty string.
-        const fetchDescription = async (projectId: string | null): Promise<string> => {
-          if (!projectId) return '';
-          try {
-            const res = await fetch(`https://api.modrinth.com/v2/project/${projectId}`, { headers: MODRINTH_HEADERS });
-            if (!res.ok) return '';
-            const proj: any = await res.json();
-            const desc: string = proj.description ?? '';
-            return desc.length > 350 ? desc.slice(0, 350) + '…' : desc;
-          } catch { return ''; }
-        };
-
-        // Combine description + Modrinth link for a card body. Local mods get nothing.
-        const cardBody = (desc: string, m: ModInfo): string => {
-          if (m.isLocal) return '';
-          const modUrl = `https://modrinth.com/mod/${m.slug}`;
-          return desc ? `${desc}\n\n${modUrl}` : modUrl;
-        };
-
-        // Build a single mod card embed for the given kind.
-        const buildModEmbed = async (
-          kind: 'added' | 'updated' | 'removed',
-          m: ModInfo & { oldVersion?: string | null; newVersion?: string | null },
-          color: number,
-        ): Promise<any> => {
-          const desc = await fetchDescription(m.isLocal ? null : m.projectId);
-          let title: string;
-          if (kind === 'added') {
-            title = m.version ? `Added: ${m.name} \`${m.version}\`` : `Added: ${m.name}`;
-          } else if (kind === 'updated') {
-            const verStr =
-              m.oldVersion && m.newVersion ? `${m.oldVersion} → ${m.newVersion}`
-              : m.newVersion ? `→ ${m.newVersion}`
-              : m.oldVersion ? `${m.oldVersion} →`
-              : 'version changed';
-            title = `Updated: ${m.name} \`${verStr}\``;
-          } else {
-            title = m.version ? `Removed: ${m.name} \`${m.version}\`` : `Removed: ${m.name}`;
-          }
-          const embed: any = { title, color };
-          const body = cardBody(desc, m);
-          if (body) embed.description = body;
-          if (m.iconUrl) embed.thumbnail = { url: m.iconUrl };
-          if (!m.isLocal) embed.url = `https://modrinth.com/mod/${m.slug}`;
-          return embed;
-        };
-
-        // ── Compute added / updated / removed by path, detecting version bumps ──
-        const prevByPath = new Map<string, any>(prevFiles.map((f: any) => [f.path, f]));
-        const newByPath = new Map<string, any>(newFiles.map((f: any) => [f.path, f]));
-
-        const added: ModInfo[] = [];
-        const updated: (ModInfo & { oldVersion: string | null; newVersion: string | null })[] = [];
-        const removed: ModInfo[] = [];
-
-        for (const [p, nf] of newByPath) {
-          const pf = prevByPath.get(p);
-          if (!pf) {
-            added.push(entryInfo(nf));
-          } else if ((pf.hashes?.sha512 ?? '') !== (nf.hashes?.sha512 ?? '')) {
-            const oldInfo = entryInfo(pf);
-            const newInfo = entryInfo(nf);
-            updated.push({ ...newInfo, oldVersion: oldInfo.version, newVersion: newInfo.version });
-          }
-        }
-        for (const [p, pf] of prevByPath) {
-          if (!newByPath.has(p)) removed.push(entryInfo(pf));
-        }
-
-        // ── Build ordered "blocks" — each block stays together within a webhook call ──
-        // Block 1: header. Then one block per non-empty section (header + its mod cards).
-        // Finally a changed-files block if any. A block larger than 10 embeds (a section
-        // with many mods) is the only thing allowed to split across calls.
-        const blocks: any[][] = [];
-
-        // 1. Header embed
-        blocks.push([{
-          title: `Modpack Updated — v${newVersion}`,
-          description: message || `Modpack push v${newVersion}`,
-          color: COLOR_HEADER,
-          author: { name: githubUser, icon_url: `https://github.com/${githubUser}.png` },
-          timestamp: new Date().toISOString(),
-        }]);
-
-        // 2 + 3. Added Mods
-        if (added.length > 0) {
-          const cards = await Promise.all(added.map(m => buildModEmbed('added', m, COLOR_ADDED)));
-          blocks.push([{ title: '✅ Added Mods', color: COLOR_ADDED }, ...cards]);
-        }
-
-        // 4 + 5. Updated Mods
-        if (updated.length > 0) {
-          const cards = await Promise.all(updated.map(m => buildModEmbed('updated', m, COLOR_UPDATED)));
-          blocks.push([{ title: '🔄 Updated Mods', color: COLOR_UPDATED }, ...cards]);
-        }
-
-        // 6 + 7. Removed Mods
-        if (removed.length > 0) {
-          const cards = await Promise.all(removed.map(m => buildModEmbed('removed', m, COLOR_REMOVED)));
-          blocks.push([{ title: '❌ Removed Mods', color: COLOR_REMOVED }, ...cards]);
-        }
-
-        // 8. Changed Files (non-mod override files touched in this commit)
         try {
-          const diff = await gitProvider.diffLastCommit(versionsDir, 'overrides/');
-          const stdout = diff.join('\n');
-          const fileList = stdout.trim().split('\n').filter(Boolean).filter(f => !f.startsWith('overrides/mods/'));
-          if (fileList.length > 0) {
-            const lines = fileList.slice(0, 10).map((f: string) => `\`${f}\``);
-            if (fileList.length > 10) lines.push(`+${fileList.length - 10} more`);
-            blocks.push([{ title: '📁 Changed Files', description: lines.join('\n'), color: COLOR_FILES }]);
-          }
-        } catch {}
+          const webhookUrl = (store.get('discordWebhook') as string) || '';
+          if (!webhookUrl) return;
 
-        // ── Pack blocks into webhook calls of ≤10 embeds, never splitting a header
-        //    from its cards (only an oversized section may span calls, header first) ──
-        const batches: any[][] = [];
-        let current: any[] = [];
-        for (const block of blocks) {
-          if (block.length > 10) {
-            if (current.length) { batches.push(current); current = []; }
-            for (let i = 0; i < block.length; i += 10) batches.push(block.slice(i, i + 10));
-            continue;
-          }
-          if (current.length + block.length > 10) {
-            batches.push(current);
-            current = [];
-          }
-          current.push(...block);
-        }
-        if (current.length) batches.push(current);
+          const { buildPushNotification, validateWebhookV2Payload } = await import('./discord');
 
-        // ── Send each batch; role ping only on the first call ──
-        for (let i = 0; i < batches.length; i++) {
-          const payload: any = { embeds: batches[i] };
-          if (i === 0) payload.content = DISCORD_ROLE_PING;
+          const roleIds = ['1514520168729022474'];
+          let changedFileList: string[] = [];
           try {
-            await fetch(webhookUrl, {
+            const diff = await gitProvider.diffLastCommit(versionsDir, 'overrides/');
+            const stdout = diff.join('\n');
+            changedFileList = stdout.trim().split('\n').filter(Boolean).filter((f: string) => !f.startsWith('overrides/mods/'));
+          } catch {}
+
+          const payload = buildPushNotification({
+            modpackName: 'ORB Modpack',
+            version: String(newVersion),
+            commitShort: (pushedCommit?.sha ?? '').slice(0, 7) || undefined,
+            author: githubUser,
+            timestamp: Math.floor(Date.now() / 1000),
+            appVersion: app.getVersion(),
+            added: newModEntries.filter((f: any) => !prevModMap.has(modKey(f))).map((f: any) => {
+              const sha: string = f.hashes?.sha512 ?? '';
+              const cached = sha ? cache[sha] : undefined;
+              const url: string = Array.isArray(f.downloads) ? (f.downloads[0] ?? '') : '';
+              const parsed = url ? parseCdnUrl(url) : null;
+              return { name: cached?.title ?? path.basename(f.path as string, '.jar'), version: parsed?.versionNumber ?? null };
+            }),
+            updated: newModEntries.filter((f: any) => {
+              const k = modKey(f);
+              if (!prevModMap.has(k)) return false;
+              const pf = prevModMap.get(k);
+              return (pf?.hashes?.sha512 ?? '') !== (f.hashes?.sha512 ?? '');
+            }).map((f: any) => {
+              const sha: string = f.hashes?.sha512 ?? '';
+              const cached = sha ? cache[sha] : undefined;
+              const url: string = Array.isArray(f.downloads) ? (f.downloads[0] ?? '') : '';
+              const parsed = url ? parseCdnUrl(url) : null;
+              const pf = prevModMap.get(modKey(f));
+              const oldUrl: string = Array.isArray(pf?.downloads) ? (pf.downloads[0] ?? '') : '';
+              const oldParsed = oldUrl ? parseCdnUrl(oldUrl) : null;
+              return { name: cached?.title ?? path.basename(f.path as string, '.jar'), version: parsed?.versionNumber ?? null, oldVersion: oldParsed?.versionNumber ?? null };
+            }),
+            removed: removedMods.map((m: any) => ({ name: m.name, version: m.versionNumber })),
+            changedFiles: changedFileList,
+            maintainerRoleIds: roleIds,
+            textBudget: 3500,
+          });
+
+          const violations = validateWebhookV2Payload(payload);
+          if (!violations.valid) {
+            console.error('[discord] invalid V2 payload:', violations.join('; '));
+            return;
+          }
+
+          const url = webhookUrl + '?with_components=true&wait=true';
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 15000);
+          let res: Response;
+          try {
+            res = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'User-Agent': 'ORB-Modpack-Exporter/1.0' },
+              body: JSON.stringify(payload),
+              signal: controller.signal,
+            });
+          } finally {
+            clearTimeout(timer);
+          }
+          if (res.status === 429) {
+            let retryAfter = 1;
+            try { const j: any = await res.json(); retryAfter = (j?.retry_after ?? 1); } catch {}
+            retryAfter = Math.min(Math.max(retryAfter, 0.5), 10);
+            await new Promise(r => setTimeout(r, retryAfter * 1000));
+            await fetch(url, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'User-Agent': 'ORB-Modpack-Exporter/1.0' },
               body: JSON.stringify(payload),
             });
-          } catch (e: any) {
-            console.error('[discord] webhook send failed:', e.message);
+          } else if (!res.ok) {
+            // degraded legacy fallback
+            const fallback = { content: roleIds.map(r => `<@&${r}>`).join(' '), embeds: [{ title: `Modpack Updated — v${newVersion}`, color: 5814783 }] };
+            try {
+              await fetch(webhookUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'User-Agent': 'ORB-Modpack-Exporter/1.0' },
+                body: JSON.stringify(fallback),
+              });
+            } catch {}
+            let errBody = '';
+            try { errBody = await res.text(); } catch {}
+            console.error('[discord] webhook send failed:', res.status, errBody.slice(0, 500));
           }
+        } catch (e: any) {
+          console.error('[discord] notification failed:', e?.message ?? e);
         }
       })();
 
       return { success: true, version: newVersion, modsAdded, modsRemoved, removedMods, modsUnresolved, filesChanged, commit: pushedCommit };
     } catch (e: any) {
       return { success: false, error: describeFileError(e, 'Could not push your changes.') };
+    } finally {
+      lockRelease();
     }
   });
 
@@ -2956,6 +3001,9 @@ function registerIpc() {
 
         for (const [key, local] of localModMap) {
           const sha512 = local.sha512;
+          if (!cache[sha512]?.iconUrl) {
+            try { await lookupModrinthHash(sha512, local.file, cache); } catch {}
+          }
           const cached = cache[sha512];
           const parsed = local.parsed;
           const slug = cached?.slug ?? path.basename(local.file, '.jar');
@@ -2984,6 +3032,9 @@ function registerIpc() {
         for (const [key, manifestEntry] of manifestModMap) {
           if (!localModMap.has(key)) {
             const sha512: string = manifestEntry.hashes?.sha512 ?? '';
+            if (sha512 && !cache[sha512]?.iconUrl) {
+              try { await lookupModrinthHash(sha512, path.basename(manifestEntry.path as string), cache); } catch {}
+            }
             const cached = cache[sha512];
             const parsed = manifestEntry._parsed;
             const slug = cached?.slug ?? path.basename(manifestEntry.path as string, '.jar');
@@ -3052,6 +3103,7 @@ function registerIpc() {
         }
       }
 
+      try { saveModrinthCache(versionsDir, cache); } catch {}
       return { success: true, addedMods, updatedMods, removedMods, changedFiles, unchangedCount, isFirstPush };
     } catch (e: any) {
       return {
@@ -3291,13 +3343,19 @@ function registerIpc() {
     return r.canceled ? null : r.filePath ?? null;
   });
 
-  ipcMain.handle('export:generate-changelog', async (_e, { version }: { version: string }) => {
+  ipcMain.handle('export:generate-changelog', async (_e, { version, isLite = false }: { version: string; isLite?: boolean }) => {
     const versionsDir = getVersionsRepoDir();
     const root = store.get('modpackRoot');
     const token = getToken();
     const sendP = (stage: string, message: string, percent: number) =>
       mainWindow?.webContents.send('export:progress', { stage, message, percent });
     const today = new Date().toISOString().split('T')[0];
+
+    // Lite changelogs compare against the OR Beyond Lite Modrinth project.
+    let config: any = null;
+    try {
+      config = yaml.load(fs.readFileSync(getConfigPath(), 'utf-8'));
+    } catch {}
 
     // ── Step 1: Auto-push local mod changes before generating changelog ───────
     //
@@ -3343,15 +3401,19 @@ function registerIpc() {
           const jar = jarFiles[i];
           sendP('autopush', `Checking ${jar}…`, 3 + Math.floor(((i + 1) / jarFiles.length) * 9));
           const jarPath = path.join(modsDir, jar);
-          let sha512: string;
-          try { sha512 = computeSha512(jarPath); } catch { continue; }
-          const fileSize = fs.statSync(jarPath).size;
-          const info = await lookupModrinthHash(sha512, jar, autoCache);
+          let localHashes: { sha1: string; sha512: string; size: number };
+          try { localHashes = await hashFile(jarPath); } catch { continue; }
+          const info = await lookupModrinthHash(localHashes.sha512, jar, autoCache);
           if (info.found && info.downloadUrl) {
-            newFiles.push({ path: `mods/${info.slug}.jar`, hashes: { sha512 }, downloads: [info.downloadUrl], fileSize: info.fileSize ?? fileSize });
+            if (info.sha512 && info.sha512 !== localHashes.sha512) continue;
+            newFiles.push({
+              path: `mods/${info.slug}.jar`,
+              hashes: { sha1: localHashes.sha1, sha512: localHashes.sha512 },
+              downloads: [info.downloadUrl],
+              fileSize: info.fileSize ?? localHashes.size,
+            });
           } else {
             fs.copyFileSync(jarPath, path.join(overrideModsDir, jar));
-            newFiles.push({ path: `mods/${jar}`, hashes: { sha512 }, downloads: [], fileSize, source: 'local' });
           }
         }
         saveModrinthCache(versionsDir, autoCache);
@@ -3429,7 +3491,7 @@ function registerIpc() {
     // modrinth.index.json, and uses that as the "previous" manifest for the diff.
     // Falls back to the most recent local snapshot if the API or download fails.
 
-    const projectId = store.get('modrinthProjectId') || 'O5wGsyGR';
+    const projectId = isLite ? (config?.lite_modrinth_id ?? '') : (store.get('modrinthProjectId') || 'O5wGsyGR');
     let prevFiles: any[] = [];
     let publishedVersion = '';
     let usingFallback = false;
@@ -3677,6 +3739,7 @@ function registerIpc() {
     outputPath,
     version,
     changelog,
+    isLite = false,
     overwriteSnapshot = false,
     includeFancyMenu = true,
     includeDefaultOptions = true,
@@ -3684,6 +3747,7 @@ function registerIpc() {
     outputPath: string;
     version: string;
     changelog?: string;
+    isLite?: boolean;
     overwriteSnapshot?: boolean;
     includeFancyMenu?: boolean;
     includeDefaultOptions?: boolean;
@@ -3693,6 +3757,13 @@ function registerIpc() {
     const root = profileMode === 'prod'
       ? productionWorkspacePath(app.getPath('userData'))
       : store.get('modpackRoot');
+
+    // Lite exports target the OR Beyond Lite Modrinth project (lite_modrinth_id),
+    // not the main project.
+    let config: any = null;
+    try {
+      config = yaml.load(fs.readFileSync(getConfigPath(), 'utf-8'));
+    } catch {}
     const sendP = (stage: string, message: string, percent: number) =>
       mainWindow?.webContents.send('export:progress', { stage, message, percent });
 
@@ -3716,6 +3787,22 @@ function registerIpc() {
       if (manifest.formatVersion !== 1 || !Array.isArray(manifest.files)) throw new Error('Unexpected manifest format');
     } catch (e: any) {
       return { success: false, error: describeFileError(e, 'Could not read the manifest file.') };
+    }
+
+    // Migrate legacy entries (missing sha1/sha512) to canonical entries.
+    let exportWarnings: string[] = [];
+    try {
+      const migrated = await migrateManifestEntries(manifest, { root, versionsDir });
+      exportWarnings = Array.isArray((migrated as any).warnings) ? (migrated as any).warnings : [];
+      manifest = { ...manifest, files: migrated };
+    } catch (e: any) {
+      const payload = toErrorPayload(e);
+      return {
+        success: false,
+        error: `${payload.code}: ${payload.detail ?? e?.message ?? 'migration failed'}`,
+        errorDetail: payload,
+        warnings: exportWarnings,
+      };
     }
 
     // ── Save release snapshot + changelog and commit ───────────────────────────
@@ -3752,7 +3839,9 @@ function registerIpc() {
           manifest: {
             ...manifest,
             versionId: version,
-            files: manifest.files.map(({ source: _s, ...rest }: any) => rest),
+            files: manifest.files
+        .map(({ source: _s, verified: _v, ...rest }: any) => rest)
+        .sort((a: any, b: any) => String(a.path).localeCompare(String(b.path))),
           },
           overrideHashes,
         };
@@ -3791,7 +3880,9 @@ function registerIpc() {
         minecraft: store.get('minecraftVersion') || '1.21.1',
         'fabric-loader': store.get('fabricLoaderVersion') || '0.16.9',
       },
-      files: manifest.files.map(({ source: _s, ...rest }: any) => rest),
+      files: manifest.files
+        .map(({ source: _s, verified: _v, ...rest }: any) => rest)
+        .sort((a: any, b: any) => String(a.path).localeCompare(String(b.path))),
     };
 
     try {
@@ -3854,14 +3945,29 @@ function registerIpc() {
 
       sendP('zipping', 'Creating .mrpack file…', 85);
       fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-      zip.writeZip(outputPath);
+      const tmpOut = `${outputPath}.tmp-${process.pid}`;
+      zip.writeZip(tmpOut);
+
+      // Mandatory final validation
+      const vzip = new AdmZip(tmpOut);
+      const vnames = vzip.getEntries().map(e => e.entryName);
+      const vindexEntry = vzip.getEntry('modrinth.index.json');
+      if (!vindexEntry) throw new Error('MISSING_INDEX');
+      const vparsed = JSON.parse(vindexEntry.getData().toString('utf-8'));
+      const vviolations = [...validateMrpackIndex(vparsed), ...validateZipEntryNames(vnames)];
+      if (hasErrors(vviolations)) {
+        try { fs.unlinkSync(tmpOut); } catch {}
+        throw new Error(`MRPACK_INVALID_INDEX: ${vviolations.filter(v=>v.severity==='error').map(v=>v.message).join('; ')}`);
+      }
+      if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
+      fs.renameSync(tmpOut, outputPath);
 
       const size = fs.statSync(outputPath).size;
 
       if (profileMode === 'prod') {
         sendP('publishing', 'Publishing to Modrinth…', 92);
         const publish = await publishVersion(store.get('modrinthToken'), {
-          projectId: store.get('modrinthProjectId') || 'O5wGsyGR',
+          projectId: isLite ? (config?.lite_modrinth_id ?? '') : (store.get('modrinthProjectId') || 'O5wGsyGR'),
           versionNumber: version,
           name: manifest.name || `ORB ${version}`,
           changelog: changelog ?? '',
@@ -3882,11 +3988,12 @@ function registerIpc() {
           size,
           published: true,
           publishedVersionId: publish.versionId,
+          warnings: exportWarnings,
         };
       }
 
       sendP('done', 'Export complete!', 100);
-      return { success: true, path: outputPath, size };
+      return { success: true, path: outputPath, size, warnings: exportWarnings };
     } catch (e: any) {
       return { success: false, error: describeFileError(e, 'Could not create the .mrpack file.') };
     }

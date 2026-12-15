@@ -7,8 +7,20 @@ export interface DeviceCodeInfo {
   expires_in: number;
 }
 
+const initialLocaleArg = process.argv.find(a => a.startsWith('--orb-locale='));
+const initialLocale = initialLocaleArg ? initialLocaleArg.split('=')[1] : 'en';
+
 const api = {
   platform: process.platform,
+  initialLocale,
+  isSandbox: __SANDBOX__,
+  sandbox: __SANDBOX__
+    ? {
+        getViolations: () => ipcRenderer.invoke('sandbox:getViolations'),
+        reset: () => ipcRenderer.invoke('sandbox:reset'),
+        root: () => ipcRenderer.invoke('sandbox:root'),
+      }
+    : null,
 
   // ── Auth (device flow) ────────────────────────────────────────────────────
   auth: {
@@ -44,6 +56,9 @@ const api = {
     getAutoSyncOnLaunch: () => ipcRenderer.invoke('settings:get-auto-sync'),
     setAutoSyncOnLaunch: (enabled: boolean) => ipcRenderer.invoke('settings:set-auto-sync', { enabled }),
   },
+  i18n: {
+    setLocale: (code: string) => ipcRenderer.invoke('i18n:set-locale', code),
+  },
   config: {
     read: () => ipcRenderer.invoke('config:read'),
     write: (data: unknown) => ipcRenderer.invoke('config:write', data),
@@ -58,7 +73,7 @@ const api = {
   },
   git: {
     ensureVersionsRepo: () => ipcRenderer.invoke('git:ensure-versions-repo'),
-    pull: () => ipcRenderer.invoke('git:pull'),
+    pull: (profile?: { profileId?: string; profilePath?: string }) => ipcRenderer.invoke('git:pull', profile),
     push: (o: unknown) => ipcRenderer.invoke('git:push', o),
     status: () => ipcRenderer.invoke('git:status'),
     stagedFiles: () => ipcRenderer.invoke('git:staged-files'),
@@ -117,6 +132,7 @@ const api = {
     getState: () => ipcRenderer.invoke('defaults:get-state'),
     import: (fileType: string) => ipcRenderer.invoke('defaults:import', { fileType }),
   },
+  ...( (__DEV__) ? {
   logs: {
     /** Snapshot of the main-process log buffer (entries emitted so far). */
     get: () => ipcRenderer.invoke('logs:get'),
@@ -130,6 +146,7 @@ const api = {
     /** Remove all log-entry listeners. */
     offEntry: () => ipcRenderer.removeAllListeners('logs:entry'),
   },
+  } : {}),
   app: {
     openExternal: (url: string) => ipcRenderer.invoke('app:open-external', url),
     showInFolder: (filePath: string) => ipcRenderer.invoke('app:show-in-folder', filePath),

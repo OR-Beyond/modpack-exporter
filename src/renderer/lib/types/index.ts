@@ -125,6 +125,17 @@ export interface ExportOptions {
   exportDir?: string;
 }
 
+export interface MrpackErrorDetail {
+  code: string;
+  detail?: string;
+  file?: string;
+  causes?: string[];
+  pathsTried?: string[];
+  cause?: string;
+  expected?: string;
+  actual?: string;
+}
+
 export interface ExportResult {
   success: boolean;
   output_path?: string;
@@ -320,6 +331,13 @@ declare global {
   interface Window {
     electron: {
       platform: string;
+      initialLocale: string;
+      isSandbox: boolean;
+      sandbox: null | {
+        getViolations: () => Promise<{ kind: string; detail: string; at: string }[]>;
+        reset: () => Promise<void>;
+        root: () => Promise<string>;
+      };
       auth: {
         start: () => Promise<AuthStartResult>;
         logout: () => Promise<{ success: boolean; error?: string }>;
@@ -337,6 +355,9 @@ declare global {
         getAutoSyncOnLaunch: () => Promise<boolean>;
         setAutoSyncOnLaunch: (enabled: boolean) => Promise<void>;
       };
+      i18n: {
+        setLocale: (code: string) => Promise<boolean>;
+      };
       config: {
         read: () => Promise<{ success: boolean; data?: AppConfig; error?: string }>;
         write: (data: unknown) => Promise<{ success: boolean; error?: string }>;
@@ -351,8 +372,8 @@ declare global {
       };
       git: {
         ensureVersionsRepo: () => Promise<{ success: boolean; error?: string }>;
-        pull: () => Promise<PullResult>;
-        push: (o: { message: string }) => Promise<PushResult>;
+        pull: (profile?: { profileId?: string; profilePath?: string }) => Promise<PullResult>;
+        push: (o: { message: string; profile?: { profileId?: string; profilePath?: string } }) => Promise<PushResult>;
         status: () => Promise<{ success: boolean; data?: SyncStatus; error?: string }>;
         stagedFiles: () => Promise<{ success: boolean; data?: string[] }>;
         commitChanges: (sha: string) => Promise<{ success: boolean; data?: CommitChanges; error?: string }>;
@@ -363,7 +384,7 @@ declare global {
       };
       export: {
         run: (o: ExportOptions) => Promise<ExportResult>;
-        mrpack: (o: { outputPath: string; version: string; changelog?: string; overwriteSnapshot?: boolean; includeFancyMenu?: boolean; includeDefaultOptions?: boolean }) => Promise<{ success: boolean; path?: string; size?: number; published?: boolean; publishedVersionId?: string; error?: string }>;
+        mrpack: (o: { outputPath: string; version: string; changelog?: string; overwriteSnapshot?: boolean; includeFancyMenu?: boolean; includeDefaultOptions?: boolean }) => Promise<{ success: boolean; path?: string; size?: number; published?: boolean; publishedVersionId?: string; error?: string; errorDetail?: MrpackErrorDetail; warnings?: string[] }>;
         saveDialog: (opts: { defaultPath?: string }) => Promise<string | null>;
         latestModrinthVersion: (projectId: string) => Promise<{ version_number: string | null; versionId?: string; publishedAt?: string; reason?: string }>;
         manifestVersion: () => Promise<{ success: boolean; versionId: number | null; error?: string }>;
@@ -392,7 +413,7 @@ declare global {
         getState: () => Promise<DefaultOptionsState>;
         import: (fileType: DefaultFileType) => Promise<DefaultImportResult>;
       };
-      logs: {
+      logs?: {
         get: () => Promise<{ success: boolean; data?: LogEntry[]; error?: string }>;
         clear: () => Promise<{ success: boolean; error?: string }>;
         onEntry: (handler: (entry: LogEntry) => void) => void;

@@ -4,3 +4,8 @@ dist/
 .env
 .sisyphus/
 .omo/
+.agent/
+*.tsbuildinfo
+.env.*
+!.env.example
+src/shared/i18n/paraglide/
